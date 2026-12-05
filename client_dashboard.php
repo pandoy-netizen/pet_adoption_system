@@ -2104,7 +2104,7 @@ body[data-dashboard-view="lost"] .topbar { display:none; }
         </h3>
 
         <img
-            src="/pet_adoption_system/uploads/Donation_proofs/donation_qr.jpg"
+            src="donation_qr.jpg"
             alt="Official Shelter Donation QR Code"
             style="
                 display:block;
