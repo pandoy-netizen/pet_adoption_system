@@ -4090,7 +4090,28 @@ input, select, textarea { min-width: 0; }
             Review potential adopters and finalize matches.
         </p>
 
-        <div class="grid" style="grid-template-columns: repeat(auto-fill,minmax(350px,1fr));">
+        <?php
+        $adoptionStatusCounts = ['All' => 0, 'Pending' => 0, 'Approved' => 0, 'Rejected' => 0];
+        $adoptionCountQuery = mysqli_query($conn, "SELECT status, COUNT(*) AS total FROM adoption_applications GROUP BY status");
+        if ($adoptionCountQuery) {
+            while ($countRow = mysqli_fetch_assoc($adoptionCountQuery)) {
+                $adoptionStatusCounts['All'] += (int)$countRow['total'];
+                if (isset($adoptionStatusCounts[$countRow['status']])) {
+                    $adoptionStatusCounts[$countRow['status']] += (int)$countRow['total'];
+                }
+            }
+        }
+        ?>
+        <div class="adoption-filter-bar" role="group" aria-label="Filter adoption applications by status">
+            <?php foreach (['All', 'Pending', 'Approved', 'Rejected'] as $filterStatus): ?>
+                <button type="button" class="adoption-filter-btn<?php echo $filterStatus === 'All' ? ' selected' : ''; ?>" data-adoption-filter="<?php echo $filterStatus; ?>" aria-pressed="<?php echo $filterStatus === 'All' ? 'true' : 'false'; ?>">
+                    <?php echo $filterStatus === 'All' ? 'All Applications' : $filterStatus; ?>
+                    <span class="adoption-filter-count"><?php echo $adoptionStatusCounts[$filterStatus]; ?></span>
+                </button>
+            <?php endforeach; ?>
+        </div>
+        <p id="adoption-filter-empty" class="adoption-filter-empty" hidden>No applications match this status.</p>
+        <div class="grid" id="adoption-applications-grid" style="grid-template-columns: repeat(auto-fill,minmax(min(100%,350px),1fr));">
             
             <?php
             $app_query = mysqli_query($conn, "SELECT a.*, p.name AS pet_name, p.image AS pet_image, u.$u_name_field AS applicant_name, u.email, u.profile_photo, u.phone, u.address, u.bio FROM adoption_applications a JOIN pets p ON a.pet_id = p.id JOIN users u ON a.user_id = u.id ORDER BY a.id DESC");
@@ -4111,7 +4132,7 @@ input, select, textarea { min-width: 0; }
                     $app_date = isset($app['application_date']) ? date('M j, Y', strtotime($app['application_date'])) : 'Recent';
             ?>
             
-            <div class="form-container" style="padding:25px;">
+            <div class="form-container adoption-application-card" data-adoption-status="<?php echo htmlspecialchars($app['status'], ENT_QUOTES, 'UTF-8'); ?>" style="padding:25px;">
                 
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
                     <span class="badge <?php echo $stat_c; ?>">
@@ -5408,5 +5429,29 @@ document.addEventListener('keydown',function(e){
 });
 </script>
 
+
+<style>
+.adoption-filter-bar{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 22px}
+.adoption-filter-btn{display:inline-flex;align-items:center;gap:9px;border:1px solid var(--border-color);border-radius:999px;background:var(--bg-surface);color:var(--text-dark);padding:10px 16px;font:700 .9rem Nunito,sans-serif;cursor:pointer;transition:background .2s,border-color .2s}
+.adoption-filter-btn:hover{border-color:var(--secondary)}
+.adoption-filter-btn.selected{background:var(--secondary);border-color:var(--secondary);color:#fff}
+.adoption-filter-count{display:inline-flex;align-items:center;justify-content:center;min-width:24px;padding:2px 6px;border-radius:999px;background:var(--bg-main);color:var(--text-dark);font-size:.78rem}
+.adoption-filter-btn.selected .adoption-filter-count{background:rgba(255,255,255,.2);color:#fff}
+.adoption-filter-empty{padding:28px;text-align:center;color:var(--text-muted);border:1px dashed var(--border-color);border-radius:14px}
+@media(max-width:600px){.adoption-filter-btn{flex:1 1 calc(50% - 10px);justify-content:center;padding:10px 8px;font-size:.8rem}}
+</style>
+<script>
+document.addEventListener('DOMContentLoaded',function(){
+ const buttons=document.querySelectorAll('[data-adoption-filter]');
+ const cards=document.querySelectorAll('#adoption-applications-grid .adoption-application-card');
+ const empty=document.getElementById('adoption-filter-empty');
+ buttons.forEach(function(button){button.addEventListener('click',function(){
+  const filter=button.getAttribute('data-adoption-filter');let visible=0;
+  buttons.forEach(function(b){const selected=b===button;b.classList.toggle('selected',selected);b.setAttribute('aria-pressed',String(selected));});
+  cards.forEach(function(card){const show=filter==='All'||card.getAttribute('data-adoption-status')===filter;card.hidden=!show;card.style.display=show?'':'none';if(show)visible++;});
+  if(empty)empty.hidden=visible!==0||cards.length===0;
+ });});
+});
+</script>
 </body>
 </html>
