@@ -2104,27 +2104,14 @@ body[data-dashboard-view="lost"] .topbar { display:none; }
         </h3>
 
         <img
-            src="donation_qr.jpg"
-            alt="Official Shelter Donation QR Code"
-            style="
-                display:block;
-                width:270px;
-                max-width:100%;
-                height:auto;
-                margin:0 auto 15px;
-                padding:8px;
-                background:white;
-                border:1px solid #eee;
-                border-radius:12px;
-            "
-            onerror="
-                this.style.display='none';
-                document.getElementById('donationQrError').style.display='block';
-            "
+            src="uploads/donation_qr.jpg"
+            alt="GCash or Maya Donation QR Code"
+            loading="eager"
+            style="display:block;width:270px;max-width:100%;height:auto;margin:0 auto 15px;padding:8px;background:white;border:1px solid #eee;border-radius:12px;"
+            onerror="this.style.display='none';document.getElementById('donationQrError').style.display='block';"
         >
-
-        <p id="donationQrError" style="display:none;color:#c0392b;">
-            QR image not found. Please check the file path.
+        <p id="donationQrError" style="display:none;color:#c0392b;font-weight:700;">
+            QR image could not be loaded from uploads/donation_qr.jpg. Check the exact filename and Railway deployment.
         </p>
 
         <p style="color:var(--text-muted);font-size:14px;">
