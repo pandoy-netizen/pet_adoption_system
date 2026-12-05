@@ -177,18 +177,6 @@ mysqli_query($conn, "CREATE TABLE IF NOT EXISTS adoption_appointments (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 )");
 
-mysqli_query($conn, "CREATE TABLE IF NOT EXISTS foster_applications (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    user_id INT NOT NULL,
-    pet_id INT NOT NULL,
-    start_date DATE DEFAULT NULL,
-    expected_end_date DATE DEFAULT NULL,
-    foster_reason TEXT,
-    notes TEXT,
-    status VARCHAR(50) DEFAULT 'Pending',
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-)");
-
 mysqli_query($conn, "CREATE TABLE IF NOT EXISTS notifications (
     id INT AUTO_INCREMENT PRIMARY KEY,
     user_id INT NOT NULL,
@@ -227,7 +215,7 @@ $tables_to_fix = [
     'users', 'pets', 'adoption_applications', 'rescue_reports',
     'pet_history', 'community_posts', 'staff_attendance',
     'pet_medical_records', 'adoption_appointments',
-    'foster_applications', 'notifications', 'pet_favorites'
+    'notifications', 'pet_favorites'
 ];
 
 foreach ($tables_to_fix as $tbl) {
@@ -1275,39 +1263,6 @@ if (isset($_POST['update_appointment'])) {
 }
 
 
-if (isset($_POST['update_foster'])) {
-    $foster_id = intval($_POST['foster_id']);
-    $foster_status = mysqli_real_escape_string($conn, $_POST['foster_status']);
-
-    mysqli_query(
-        $conn,
-        "UPDATE foster_applications
-         SET status='$foster_status'
-         WHERE id=$foster_id"
-    );
-
-    $fq = mysqli_query($conn, "SELECT user_id, pet_id FROM foster_applications WHERE id=$foster_id LIMIT 1");
-    if ($fq && ($ff = mysqli_fetch_assoc($fq))) {
-        createAdminNotification(
-            $conn,
-            $ff['user_id'],
-            'Foster application updated',
-            'Your foster care application has been updated to: ' . $foster_status . '.',
-            'Foster'
-        );
-    }
-
-    header("Location: ?tab=foster-care");
-    exit;
-}
-
-
-
-
-
-
-
-
 function getStatCount($conn, $query) {
 
     $res = mysqli_query($conn, $query);
@@ -1348,11 +1303,6 @@ $total_users = getStatCount(
 $pending_appointments = getStatCount(
     $conn,
     "SELECT COUNT(*) as count FROM adoption_appointments WHERE status='Pending'"
-);
-
-$active_fosters = getStatCount(
-    $conn,
-    "SELECT COUNT(*) as count FROM foster_applications WHERE status='Approved' OR status='Active'"
 );
 
 $medical_records_count = getStatCount(
@@ -2779,24 +2729,24 @@ input, select, textarea { min-width: 0; }
   .mobile-adoptions .grid > .form-container > div[style*="font-size:0.95rem"] b { font-size:.65rem!important; }
   .mobile-adoptions .grid > .form-container form { gap:5px!important;flex-wrap:wrap; }
   .mobile-adoptions .grid > .form-container form .btn { padding:8px 4px!important;font-size:.67rem!important;min-width:0; }
-  .mobile-health .history-table, .mobile-foster .history-table, .mobile-appointments .history-table { width:100%!important;min-width:0!important;display:block!important;overflow:visible!important; }
-  .mobile-health .history-table thead, .mobile-foster .history-table thead, .mobile-appointments .history-table thead { display:none!important; }
-  .mobile-health .history-table tbody, .mobile-foster .history-table tbody, .mobile-appointments .history-table tbody { display:block!important;width:100%!important; }
-  .mobile-health .history-table tbody tr, .mobile-foster .history-table tbody tr, .mobile-appointments .history-table tbody tr { display:block!important;width:100%!important;min-width:0!important;padding:10px!important;margin:0 0 10px!important;border:1px solid var(--border-color)!important;border-radius:12px!important;background:var(--hero-bg-top); }
-  .mobile-health .history-table tbody td, .mobile-foster .history-table tbody td, .mobile-appointments .history-table tbody td { display:flex!important;align-items:flex-start;justify-content:space-between;gap:9px;width:100%!important;min-width:0!important;max-width:100%!important;white-space:normal!important;overflow-wrap:anywhere!important;padding:7px 0!important;border:0!important;text-align:right!important;font-size:.78rem!important;line-height:1.4; }
-  .mobile-health .history-table tbody td + td, .mobile-foster .history-table tbody td + td, .mobile-appointments .history-table tbody td + td { border-top:1px solid var(--border-color)!important; }
-  .mobile-health .history-table tbody td[data-label]::before, .mobile-foster .history-table tbody td[data-label]::before, .mobile-appointments .history-table tbody td[data-label]::before { content:attr(data-label);display:block;flex:0 0 36%;max-width:36%;font-size:.68rem;font-weight:750;text-transform:uppercase;letter-spacing:.02em;color:var(--text-muted);text-align:left; }
-  .mobile-health .history-table tbody td[colspan], .mobile-foster .history-table tbody td[colspan], .mobile-appointments .history-table tbody td[colspan] { display:block!important;text-align:center!important; }
-  .mobile-health .history-table tbody td form, .mobile-foster .history-table tbody td form, .mobile-appointments .history-table tbody td form { display:flex!important;justify-content:flex-end;flex-wrap:wrap;gap:6px;min-width:0; }
-  .mobile-foster .history-table tbody td select, .mobile-appointments .history-table tbody td select { min-width:0!important;width:auto;max-width:100%;font-size:.78rem;padding:7px!important; }
+  .mobile-health .history-table, .mobile-appointments .history-table { width:100%!important;min-width:0!important;display:block!important;overflow:visible!important; }
+  .mobile-health .history-table thead, .mobile-appointments .history-table thead { display:none!important; }
+  .mobile-health .history-table tbody, .mobile-appointments .history-table tbody { display:block!important;width:100%!important; }
+  .mobile-health .history-table tbody tr, .mobile-appointments .history-table tbody tr { display:block!important;width:100%!important;min-width:0!important;padding:10px!important;margin:0 0 10px!important;border:1px solid var(--border-color)!important;border-radius:12px!important;background:var(--hero-bg-top); }
+  .mobile-health .history-table tbody td, .mobile-appointments .history-table tbody td { display:flex!important;align-items:flex-start;justify-content:space-between;gap:9px;width:100%!important;min-width:0!important;max-width:100%!important;white-space:normal!important;overflow-wrap:anywhere!important;padding:7px 0!important;border:0!important;text-align:right!important;font-size:.78rem!important;line-height:1.4; }
+  .mobile-health .history-table tbody td + td, .mobile-appointments .history-table tbody td + td { border-top:1px solid var(--border-color)!important; }
+  .mobile-health .history-table tbody td[data-label]::before, .mobile-appointments .history-table tbody td[data-label]::before { content:attr(data-label);display:block;flex:0 0 36%;max-width:36%;font-size:.68rem;font-weight:750;text-transform:uppercase;letter-spacing:.02em;color:var(--text-muted);text-align:left; }
+  .mobile-health .history-table tbody td[colspan], .mobile-appointments .history-table tbody td[colspan] { display:block!important;text-align:center!important; }
+  .mobile-health .history-table tbody td form, .mobile-appointments .history-table tbody td form { display:flex!important;justify-content:flex-end;flex-wrap:wrap;gap:6px;min-width:0; }
+  .mobile-appointments .history-table tbody td select { min-width:0!important;width:auto;max-width:100%;font-size:.78rem;padding:7px!important; }
   .mobile-appointments .appointment-pet-profile { min-width:0;justify-content:flex-end;gap:7px; }
   .mobile-appointments .appointment-pet-photo { width:44px!important;height:44px!important;flex:0 0 44px!important; }
   .mobile-appointments .appointment-pet-details { text-align:left;min-width:0; }
   .mobile-appointments .appointment-pet-details strong { font-size:.82rem; }
   .mobile-appointments .appointment-pet-details span,.mobile-appointments .appointment-pet-details a { font-size:.68rem; }
-  .mobile-appointments .form-container,.mobile-health .form-container,.mobile-foster .form-container { padding:12px!important; }
-  .mobile-appointments .form-container > div:first-child,.mobile-foster .form-container > div:first-child { flex-wrap:wrap;gap:8px;margin-bottom:10px!important; }
-  .mobile-appointments .form-container > div[style*="overflow-x:auto"],.mobile-health .form-container > div[style*="overflow-x:auto"],.mobile-foster .form-container > div[style*="overflow-x:auto"] { overflow:visible!important;max-width:100%; }
+  .mobile-appointments .form-container,.mobile-health .form-container{ padding:12px!important; }
+  .mobile-appointments .form-container > div:first-child{ flex-wrap:wrap;gap:8px;margin-bottom:10px!important; }
+  .mobile-appointments .form-container > div[style*="overflow-x:auto"],.mobile-health .form-container > div[style*="overflow-x:auto"]{ overflow:visible!important;max-width:100%; }
 }
 @media (max-width: 355px) {
   .mobile-pets .grid,.mobile-adoptions .grid { grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:6px!important; }
@@ -3022,13 +2972,6 @@ input, select, textarea { min-width: 0; }
             <?php endif; ?>
         </a>
 
-        <a
-            href="?tab=foster-care"
-            class="nav-link <?php echo $activeTab == 'foster-care' ? 'active' : ''; ?>"
-        >
-            Foster
-        </a>
-
         <a 
             href="?tab=community-feed" 
             class="nav-link <?php echo $activeTab == 'community-feed' ? 'active' : ''; ?>"
@@ -3065,9 +3008,6 @@ input, select, textarea { min-width: 0; }
             </a>
             <a href="?tab=appointments" class="nav-link">
                 <i class="fas fa-calendar-check"></i> Appointments
-            </a>
-            <a href="?tab=foster-care" class="nav-link">
-                <i class="fas fa-home"></i> Foster Care
             </a>
             <a href="admin_donations.php" class="nav-link">
     <i class="fas fa-hand-holding-heart"></i> Donation Management
@@ -3970,111 +3910,6 @@ input, select, textarea { min-width: 0; }
                         }
                     } else {
                         echo '<tr><td colspan="6" style="text-align:center; padding: 40px; color:var(--text-muted);">No client appointment requests currently available.</td></tr>';
-                    }
-                    ?>
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </div>
-</section>
-
-
-
-<section class="main-container <?php echo $activeTab == 'foster-care' ? 'active' : ''; ?> mobile-foster">
-    <div class="container">
-        <h1 class="section-title">
-            <i class="fas fa-home" style="color:var(--secondary);"></i>
-            Manage Foster Applications
-        </h1>
-        <p class="section-subtitle">
-            Review and manage foster care requests submitted by community members. Approve them to active status when confirmed.
-        </p>
-
-        <div class="stat-cards">
-            <div class="stat-card">
-                <div><i class="fas fa-hourglass-half"></i> Pending Foster</div>
-                <h2><?php echo getStatCount($conn, "SELECT COUNT(*) as count FROM foster_applications WHERE status='Pending'"); ?></h2>
-            </div>
-            <div class="stat-card">
-                <div><i class="fas fa-house-user"></i> Active Foster</div>
-                <h2><?php echo $active_fosters; ?></h2>
-            </div>
-            <div class="stat-card">
-                <div><i class="fas fa-paw"></i> Pets in Foster</div>
-                <h2><?php echo getStatCount($conn, "SELECT COUNT(*) as count FROM foster_applications WHERE status IN ('Approved','Active')"); ?></h2>
-            </div>
-        </div>
-
-        <div class="form-container">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
-                <h3 style="margin: 0;"><i class="fas fa-inbox" style="color:var(--primary);"></i> Foster Applications Queue</h3>
-                
-                <?php $pending_fosters = getStatCount($conn, "SELECT COUNT(*) as count FROM foster_applications WHERE status='Pending'"); ?>
-                <?php if($pending_fosters > 0): ?>
-                    <span class="badge badge-pending" style="font-size: 0.9rem; padding: 6px 15px;">
-                        <?php echo $pending_fosters; ?> Pending Review
-                    </span>
-                <?php endif; ?>
-            </div>
-            
-            <div style="overflow-x:auto;">
-                <table class="history-table compact-records">
-                    <thead>
-                        <tr>
-                            <th>Caregiver Info</th>
-                            <th>Pet Requested</th>
-                            <th>Proposed Schedule</th>
-                            <th>Reason & Notes</th>
-                            <th>Current Status</th>
-                            <th>Admin Action</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                    <?php
-                    $fosters = mysqli_query($conn, "SELECT fa.*, p.name AS pet_name, p.species, u.$u_name_field AS caregiver_name, u.email FROM foster_applications fa LEFT JOIN pets p ON p.id=fa.pet_id LEFT JOIN users u ON u.id=fa.user_id ORDER BY fa.status = 'Pending' DESC, fa.id DESC");
-                    if ($fosters && mysqli_num_rows($fosters) > 0) {
-                        while ($fo = mysqli_fetch_assoc($fosters)) {
-                            $foster_badge = ($fo['status'] === 'Approved' || $fo['status'] === 'Active') ? 'badge-success' : (($fo['status'] === 'Rejected' || $fo['status'] === 'Completed') ? 'badge-gray' : 'badge-pending');
-                    ?>
-                        <tr style="<?php echo ($fo['status'] === 'Pending') ? 'background-color: var(--hero-bg-top);' : ''; ?>">
-                            <td data-label="Caregiver">
-                                <strong><?php echo htmlspecialchars($fo['caregiver_name'] ?? 'Unknown'); ?></strong><br>
-                                <small style="color: var(--text-light);"><?php echo htmlspecialchars($fo['email'] ?? ''); ?></small>
-                            </td>
-                            <td data-label="Pet Requested">
-                                <strong style="color: var(--primary);"><?php echo htmlspecialchars($fo['pet_name'] ?? 'Unknown'); ?></strong><br>
-                                <small style="color: var(--text-muted);"><?php echo htmlspecialchars($fo['species'] ?? ''); ?></small>
-                            </td>
-                            <td data-label="Schedule">
-                                <?php echo !empty($fo['start_date']) ? date('M j, Y', strtotime($fo['start_date'])) : '—'; ?><br>
-                                to <span style="font-weight: 700; color: var(--text-muted);"><?php echo !empty($fo['expected_end_date']) ? date('M j, Y', strtotime($fo['expected_end_date'])) : 'Open'; ?></span>
-                            </td>
-                            <td style="max-width:250px;" data-label="Reason & Notes">
-                                <strong><?php echo htmlspecialchars($fo['foster_reason'] ?: '—'); ?></strong>
-                                <?php if(!empty($fo['notes'])): ?>
-                                    <br><small style="color: var(--text-muted);"><?php echo htmlspecialchars($fo['notes']); ?></small>
-                                <?php endif; ?>
-                            </td>
-                            <td data-label="Status"><span class="badge <?php echo $foster_badge; ?>"><?php echo htmlspecialchars($fo['status']); ?></span></td>
-                            <td data-label="Admin Action">
-                                <form method="POST" style="display:flex; gap:6px; align-items:center;">
-                                    <input type="hidden" name="foster_id" value="<?php echo $fo['id']; ?>">
-                                    <select name="foster_status" style="margin:0; padding:8px; min-width:120px; border-color: var(--border-color);">
-                                        <?php foreach(['Pending','Approved','Active','Completed','Rejected'] as $fs): ?>
-                                            <option value="<?php echo $fs; ?>" <?php echo $fo['status'] === $fs ? 'selected' : ''; ?>><?php echo $fs; ?></option>
-                                        <?php endforeach; ?>
-                                    </select>
-                                    <button type="submit" name="update_foster" class="btn btn-secondary" style="padding:8px 15px;" title="Update Status">
-                                        <i class="fas fa-check"></i>
-                                    </button>
-                                </form>
-                            </td>
-                        </tr>
-                    <?php
-                        }
-                    } else {
-                        echo '<tr><td colspan="6" style="text-align:center; padding: 40px; color:var(--text-muted);">No foster applications currently available.</td></tr>';
                     }
                     ?>
                     </tbody>
