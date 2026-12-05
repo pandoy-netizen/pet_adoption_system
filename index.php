@@ -1344,6 +1344,24 @@ footer { padding-inline: var(--page-gutter); }
   .logo h2 { font-size: .75rem; }
 }
 
+
+        /* Adoption journey: visible icons in light and dark modes */
+        .journey-icon {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex: 0 0 auto;
+        }
+        .journey-icon .fa-solid {
+            display: inline-block;
+            font-size: inherit;
+            line-height: 1;
+            color: inherit;
+        }
+        [data-theme="dark"] .journey-icon {
+            background: #49331a;
+            color: #ffb15f;
+        }
     </style>
 
 </head>
@@ -1471,7 +1489,7 @@ footer { padding-inline: var(--page-gutter); }
         <article class="journey-card reveal-zoom"><div class="journey-icon"><i class="fa-solid fa-user-plus"></i></div><span class="journey-number">01</span><h3>Create an account</h3><p>Sign up and complete your client profile so our shelter team can get to know you.</p></article>
         <article class="journey-card reveal-zoom"><div class="journey-icon"><i class="fa-solid fa-paw"></i></div><span class="journey-number">02</span><h3>Find your companion</h3><p>Browse available pets and explore matching recommendations in your client dashboard.</p></article>
         <article class="journey-card reveal-zoom"><div class="journey-icon"><i class="fa-solid fa-clipboard-check"></i></div><span class="journey-number">03</span><h3>Submit an application</h3><p>Apply for a pet and follow your application status as the shelter reviews your request.</p></article>
-        <article class="journey-card reveal-zoom"><div class="journey-icon"><i class="fa-solid fa-house-heart"></i></div><span class="journey-number">04</span><h3>Welcome them home</h3><p>Coordinate the next steps with the shelter team when your application is approved.</p></article>
+        <article class="journey-card reveal-zoom"><div class="journey-icon"><i class="fa-solid fa-house-chimney"></i></div><span class="journey-number">04</span><h3>Welcome them home</h3><p>Coordinate the next steps with the shelter team when your application is approved.</p></article>
     </div>
     <div class="journey-action reveal"><a class="hero-btn" href="<?php echo htmlspecialchars($startUrl, ENT_QUOTES, 'UTF-8'); ?>"><?php echo $loggedIn ? 'Open My Dashboard' : 'Get Started'; ?> <i class="fa-solid fa-arrow-right"></i></a></div>
 </section>
