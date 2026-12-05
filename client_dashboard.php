@@ -870,6 +870,50 @@ label { font-weight: 700; font-size: 0.85rem; color: var(--text-muted); text-tra
 .introjs-helperLayer { background-color: rgba(255, 255, 255, 0.1) !important; border-radius: var(--radius-md) !important;}
 
 
+/* Keep the tutorial close (X) button visible inside its header. */
+.introjs-tooltip.petrescue-guided-tooltip .introjs-tooltip-header {
+    position: relative !important;
+    display: flex !important;
+    align-items: center !important;
+    min-height: 62px !important;
+    padding-right: 60px !important;
+    box-sizing: border-box !important;
+}
+.introjs-tooltip.petrescue-guided-tooltip .introjs-skipbutton {
+    position: absolute !important;
+    top: 13px !important;
+    right: 14px !important;
+    left: auto !important;
+    width: 34px !important;
+    height: 34px !important;
+    min-width: 34px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    display: flex !important;
+    justify-content: center !important;
+    align-items: center !important;
+    font-size: 25px !important;
+    font-weight: 700 !important;
+    line-height: 1 !important;
+    color: var(--text-dark) !important;
+    background: var(--bg-main) !important;
+    border: 1px solid var(--border-color) !important;
+    border-radius: 50% !important;
+    z-index: 20 !important;
+    text-decoration: none !important;
+    box-sizing: border-box !important;
+    white-space: nowrap !important;
+}
+.introjs-tooltip.petrescue-guided-tooltip .introjs-skipbutton:hover {
+    background: var(--danger-light) !important;
+    color: var(--danger) !important;
+}
+@media (max-width: 600px) {
+    .introjs-tooltip.petrescue-guided-tooltip .introjs-tooltip-header {
+        padding-right: 58px !important;
+    }
+}
+
 /* Floating guided-tour card stays beside the currently highlighted feature. */
 .introjs-tooltip.petrescue-guided-tooltip {
     width: min(390px, calc(100vw - 28px)) !important;
@@ -3126,7 +3170,7 @@ body[data-dashboard-view="lost"] .topbar { display:none; }
             tooltipPosition: 'auto',
             nextLabel: 'Next →',
             prevLabel: '← Back',
-            skipLabel: 'Skip Tour',
+            skipLabel: '×',
             showButtons: true,
             doneLabel: 'Finish Tour',
             tooltipClass: 'petrescue-guided-tooltip'
