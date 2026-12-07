@@ -1083,72 +1083,82 @@ if (isset($_POST['delete_pet'])) {
 
 
 
-if (isset($_POST['action_adoption'])) {
-
-    $adopt_id = intval($_POST['adoption_id']);
-    $pet_id = intval($_POST['adopt_pet_id']);
-
-    $new_status = mysqli_real_escape_string(
-        $conn,
-        $_POST['action_adoption']
-    );
-
-    mysqli_query(
-        $conn, 
-        "UPDATE adoption_applications
-         SET status='$new_status'
-         WHERE id=$adopt_id"
-    );
-
-    
-    $applicant_query = mysqli_query(
-        $conn,
-        "SELECT user_id FROM adoption_applications WHERE id=$adopt_id LIMIT 1"
-    );
-    if ($applicant_query && ($applicant = mysqli_fetch_assoc($applicant_query))) {
-        $decision_message = ($new_status === 'Approved')
-            ? 'Congratulations! Your adoption application has been approved.'
-            : (($new_status === 'Rejected')
-                ? 'Your adoption application was not approved. You may review other available pets.'
-                : 'Your adoption application status is now ' . $new_status . '.');
-
-        createAdminNotification(
-            $conn,
-            $applicant['user_id'],
-            'Adoption application update',
-            $decision_message,
-            'Adoption'
-        );
-    }
-
-    if ($new_status === 'Approved') {
-
-        mysqli_query(
-            $conn, 
-            "UPDATE pets
-             SET status='Adopted'
-             WHERE id=$pet_id"
-        );
-
-        mysqli_query(
-            $conn, 
-            "INSERT INTO pet_history
-             (pet_id, action_desc)
-             VALUES
-             (
-                 $pet_id,
-                 'Adoption application approved. Status changed to Adopted.'
-             )"
-        );
-    }
-
-    header("Location: ?tab=review-applications");
-    exit;
+function adoptionScreeningScore(array $a): array {
+    $score = 0;
+    $details = [];
+    $living = strtolower(trim((string)($a['living_space'] ?? '')));
+    $experience = strtolower(trim((string)($a['experience_level'] ?? '')));
+    $activity = strtolower(trim((string)($a['activity_level'] ?? '')));
+    $children = strtolower(trim((string)($a['with_children'] ?? '')));
+    $petActivity = strtolower(trim((string)($a['pet_activity'] ?? '')));
+    $petSize = strtolower(trim((string)($a['pet_size'] ?? '')));
+    if ($living !== '') {
+        $spaceScore = (str_contains($living, 'house') || str_contains($living, 'yard')) ? 25 : ((str_contains($living, 'apartment') || str_contains($living, 'condo')) ? ($petSize === 'large' ? 10 : 20) : 15);
+        $score += $spaceScore; $details[] = 'Living space: ' . $spaceScore . '/25';
+    } else { $details[] = 'Living space: missing'; }
+    if ($experience !== '') {
+        $expScore = (str_contains($experience, 'experienced') || str_contains($experience, 'yes') || str_contains($experience, 'previous')) ? 25 : 15;
+        $score += $expScore; $details[] = 'Experience: ' . $expScore . '/25';
+    } else { $details[] = 'Experience: missing'; }
+    if ($activity !== '') {
+        $activityScore = ($petActivity !== '' && $activity === $petActivity) ? 30 : (($petActivity !== '' && (str_contains($activity, $petActivity) || str_contains($petActivity, $activity))) ? 25 : 15);
+        $score += $activityScore; $details[] = 'Activity compatibility: ' . $activityScore . '/30';
+    } else { $details[] = 'Activity compatibility: missing'; }
+    if ($children !== '') {
+        $score += 10; $details[] = 'Household information: 10/10 (provided, not verified)';
+    } else { $details[] = 'Household information: missing'; }
+    $score += 0; // Remaining 10 points require manual verification.
+    $details[] = 'Manual welfare verification: 0/10 (pending admin review)';
+    return ['score' => $score, 'details' => $details];
 }
 
-
-
-
+$conn->query("CREATE TABLE IF NOT EXISTS adoption_screening_reviews (id INT AUTO_INCREMENT PRIMARY KEY, application_id INT NOT NULL, admin_id INT NOT NULL, decision VARCHAR(30) NOT NULL, notes TEXT NOT NULL, reviewed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX (application_id))");
+if (empty($_SESSION['adoption_review_csrf'])) $_SESSION['adoption_review_csrf'] = bin2hex(random_bytes(32));
+$adoptionReviewError = '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action_adoption'])) {
+    $adoptId = (int)($_POST['adoption_id'] ?? 0);
+    $decision = (string)$_POST['action_adoption'];
+    $notes = trim((string)($_POST['screening_notes'] ?? ''));
+    try {
+        if (!hash_equals($_SESSION['adoption_review_csrf'], (string)($_POST['adoption_review_csrf'] ?? ''))) throw new RuntimeException('Invalid security token. Refresh and try again.');
+        if (!in_array($decision, ['Approved', 'Rejected'], true) || $adoptId <= 0) throw new RuntimeException('Invalid adoption decision.');
+        if ($decision === 'Approved' && (empty($_POST['screening_verified']) || strlen($notes) < 10)) throw new RuntimeException('Verify the screening and enter at least 10 characters of review notes before approval.');
+        if (strlen($notes) > 2000) throw new RuntimeException('Screening notes are too long.');
+        $conn->begin_transaction();
+        $q = $conn->prepare('SELECT a.id, a.pet_id, a.user_id, a.status, p.status AS pet_status FROM adoption_applications a JOIN pets p ON p.id=a.pet_id WHERE a.id=? FOR UPDATE');
+        $q->bind_param('i', $adoptId); $q->execute(); $application = $q->get_result()->fetch_assoc(); $q->close();
+        if (!$application || $application['status'] !== 'Pending') throw new RuntimeException('This application is no longer pending.');
+        $petId = (int)$application['pet_id']; $userId = (int)$application['user_id'];
+        $lock = $conn->prepare('SELECT id, status FROM pets WHERE id=? FOR UPDATE');
+        $lock->bind_param('i', $petId); $lock->execute(); $pet = $lock->get_result()->fetch_assoc(); $lock->close();
+        if ($decision === 'Approved') {
+            if (!$pet || $pet['status'] !== 'Available') throw new RuntimeException('This pet is no longer available for adoption.');
+            $other = $conn->prepare("SELECT COUNT(*) AS total FROM adoption_applications WHERE pet_id=? AND status='Approved'");
+            $other->bind_param('i', $petId); $other->execute(); $approvedCount = (int)$other->get_result()->fetch_assoc()['total']; $other->close();
+            if ($approvedCount > 0) throw new RuntimeException('This pet already has an approved adopter.');
+        }
+        $update = $conn->prepare("UPDATE adoption_applications SET status=? WHERE id=? AND status='Pending'");
+        $update->bind_param('si', $decision, $adoptId); $update->execute(); $update->close();
+        $log = $conn->prepare('INSERT INTO adoption_screening_reviews (application_id, admin_id, decision, notes) VALUES (?,?,?,?)');
+        $log->bind_param('iiss', $adoptId, $adminId, $decision, $notes); $log->execute(); $log->close();
+        if ($decision === 'Approved') {
+            $change = $conn->prepare("UPDATE pets SET status='Adopted' WHERE id=? AND status='Available'");
+            $change->bind_param('i', $petId); $change->execute(); $change->close();
+            $reject = $conn->prepare("UPDATE adoption_applications SET status='Rejected' WHERE pet_id=? AND id<>? AND status='Pending'");
+            $reject->bind_param('ii', $petId, $adoptId); $reject->execute(); $reject->close();
+            $history = $conn->prepare('INSERT INTO pet_history (pet_id, action_desc) VALUES (?, ?)');
+            $historyText = 'Adoption approved after screening. Application #' . $adoptId;
+            $history->bind_param('is', $petId, $historyText); $history->execute(); $history->close();
+        }
+        $conn->commit();
+        createAdminNotification($conn, $userId, 'Adoption application update', $decision === 'Approved' ? 'Your adoption application was approved after screening.' : 'Your adoption application was not approved.', 'Adoption');
+        header('Location: ?tab=review-applications'); exit;
+    } catch (Throwable $e) {
+        try { $conn->rollback(); } catch (Throwable $ignored) {}
+        $adoptionReviewError = $e instanceof RuntimeException ? $e->getMessage() : 'Could not process adoption. Please check the database and try again.';
+        error_log('Adoption review: ' . $e->getMessage());
+    }
+}
 
 function createAdminNotification($conn, $user_id, $title, $message, $type = 'System') {
     $user_id = intval($user_id);
@@ -4086,9 +4096,8 @@ input, select, textarea { min-width: 0; }
             Adoption Applications
         </h1>
         
-        <p class="section-subtitle">
-            Review potential adopters and finalize matches.
-        </p>
+        <p class="section-subtitle">Compare rule-based compatibility scores, verify adopter information, and make the final decision. Scores are advisory only and are not proof of suitability.</p>
+        <?php if ($adoptionReviewError !== ''): ?><div class="form-container" style="color:var(--danger);padding:14px;margin-bottom:18px;"><?php echo htmlspecialchars($adoptionReviewError, ENT_QUOTES, 'UTF-8'); ?></div><?php endif; ?>
 
         <?php
         $adoptionStatusCounts = ['All' => 0, 'Pending' => 0, 'Approved' => 0, 'Rejected' => 0];
@@ -4114,11 +4123,21 @@ input, select, textarea { min-width: 0; }
         <div class="grid" id="adoption-applications-grid" style="grid-template-columns: repeat(auto-fill,minmax(min(100%,350px),1fr));">
             
             <?php
-            $app_query = mysqli_query($conn, "SELECT a.*, p.name AS pet_name, p.image AS pet_image, u.$u_name_field AS applicant_name, u.email, u.profile_photo, u.phone, u.address, u.bio FROM adoption_applications a JOIN pets p ON a.pet_id = p.id JOIN users u ON a.user_id = u.id ORDER BY a.id DESC");
+            $app_query = mysqli_query($conn, "SELECT a.*, p.name AS pet_name, p.image AS pet_image, p.activity_level AS pet_activity, p.size AS pet_size, p.status AS pet_status, u.$u_name_field AS applicant_name, u.email, u.profile_photo, u.phone, u.address, u.bio FROM adoption_applications a JOIN pets p ON a.pet_id = p.id JOIN users u ON a.user_id = u.id ORDER BY a.pet_id, a.id DESC");
+            $rankings = [];
+            $allApplications = [];
+            if ($app_query) {
+                while ($candidate = mysqli_fetch_assoc($app_query)) {
+                    $candidate['screening'] = adoptionScreeningScore($candidate);
+                    $allApplications[] = $candidate;
+                    if ($candidate['status'] === 'Pending') $rankings[$candidate['pet_id']][] = $candidate;
+                }
+                foreach ($rankings as &$petCandidates) usort($petCandidates, static fn($a, $b) => $b['screening']['score'] <=> $a['screening']['score']);
+                unset($petCandidates);
+            }
             
-            if($app_query && mysqli_num_rows($app_query) > 0) {
-                
-                while($app = mysqli_fetch_assoc($app_query)) {
+            if(count($allApplications) > 0) {
+                foreach ($allApplications as $app) {
                     
                     $stat_c = "badge-pending";
                     
@@ -4218,8 +4237,30 @@ input, select, textarea { min-width: 0; }
                     </div>
                 </div>
 
+                <?php
+                $screen = $app['screening'];
+                $peers = $rankings[$app['pet_id']] ?? [];
+                $position = 0;
+                foreach ($peers as $i => $peer) if ((int)$peer['id'] === (int)$app['id']) $position = $i + 1;
+                ?>
+                <div style="background:var(--bg-main);border:1px solid var(--border-color);border-radius:14px;padding:15px;margin-bottom:16px;">
+                    <strong><i class="fas fa-clipboard-check"></i> Automatic Screening: <?php echo (int)$screen['score']; ?>/100</strong>
+                    <div style="font-size:.85rem;color:var(--text-muted);margin:6px 0;">Rule-based preliminary score; 10 points reserved for manual verification.</div>
+                    <?php if ($position): ?><div style="font-weight:800;margin-bottom:7px;">Rank <?php echo $position; ?> of <?php echo count($peers); ?> pending applicants for this pet<?php echo $position === 1 && count($peers) > 1 ? ' — recommended for review' : ''; ?></div><?php endif; ?>
+                    <?php foreach ($screen['details'] as $detail): ?><div style="font-size:.85rem;line-height:1.6;"><?php echo htmlspecialchars($detail, ENT_QUOTES, 'UTF-8'); ?></div><?php endforeach; ?>
+                    <?php if (count($peers) > 1): ?>
+                        <details style="margin-top:10px;"><summary style="cursor:pointer;font-weight:800;">Compare <?php echo count($peers); ?> applicants</summary>
+                        <?php foreach ($peers as $peer): ?><div style="padding:7px 0;border-bottom:1px solid var(--border-color);font-size:.85rem;"><?php echo htmlspecialchars($peer['applicant_name'], ENT_QUOTES, 'UTF-8'); ?> — <?php echo (int)$peer['screening']['score']; ?>/100</div><?php endforeach; ?>
+                        </details>
+                    <?php endif; ?>
+                </div>
                 <?php if($app['status'] == 'Pending') { ?>
-                <form method="POST" style="display:flex; gap:10px; margin:0;">
+                <form method="POST" style="display:flex;flex-direction:column;gap:10px;margin:0;">
+                    <input type="hidden" name="adoption_review_csrf" value="<?php echo htmlspecialchars($_SESSION['adoption_review_csrf'], ENT_QUOTES, 'UTF-8'); ?>">
+                    <label for="notes-<?php echo (int)$app['id']; ?>">Admin screening notes / verification</label>
+                    <textarea id="notes-<?php echo (int)$app['id']; ?>" name="screening_notes" rows="2" maxlength="2000" placeholder="Record verification findings and decision reasons" style="margin:0;"></textarea>
+                    <label style="display:flex;align-items:flex-start;gap:8px;text-transform:none;letter-spacing:normal;"><input type="checkbox" name="screening_verified" value="1" style="width:auto;margin:3px 0;"> I verified the applicant information, care plan, and adoption policy requirements before approval.</label>
+                    <div style="display:flex;gap:10px;">
                     
                     <input type="hidden" name="adoption_id" value="<?php echo $app['id']; ?>">
                     <input type="hidden" name="adopt_pet_id" value="<?php echo $app['pet_id']; ?>">
@@ -4244,8 +4285,8 @@ input, select, textarea { min-width: 0; }
                         <i class="fas fa-times"></i> Reject
                     </button>
 
+                    </div>
                 </form>
-                
                 <?php } else { ?>
                     <div style="text-align:center; font-size:0.9rem; font-weight:800; color:var(--text-light); background: var(--bg-main); padding: 10px; border-radius: var(--radius-md); border: 1px dashed var(--border-color);">
                         <i class="fas fa-lock"></i> Application Processed
