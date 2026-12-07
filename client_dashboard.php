@@ -1907,6 +1907,35 @@ input, textarea, select { max-width:100%; min-width:0; }
 @media(max-width:760px){.lost-alerts-content{grid-template-columns:minmax(0,1fr)}.header-lost-pets{min-width:38px}.user-profile-btn{gap:4px}.user-profile-btn>i{font-size:1.25rem}.user-profile-btn span{font-size:.78rem}}
 @media(max-width:400px){.user-profile-btn span{display:none}.header-lost-pets{min-width:34px}}
 </style>
+
+<style id="adoption-history-card-layout-v8">
+#adoption-history {min-width:0;max-width:100%;box-sizing:border-box}
+#adoption-history .adoption-history-cards {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;width:100%;min-width:0}
+#adoption-history .adoption-history-card {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.45fr);gap:12px 20px;align-items:start;min-width:0;padding:20px;border:1px solid var(--border-color);border-radius:16px;background:var(--bg-main);box-sizing:border-box;scroll-margin-top:110px}
+#adoption-history .adoption-card-pet {grid-column:1;min-width:0;font-size:1.05rem;line-height:1.5;overflow-wrap:anywhere}
+#adoption-history .adoption-card-pet strong {font-size:1.12rem}
+#adoption-history .adoption-card-meta {grid-column:1;display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;min-width:0;overflow-wrap:anywhere}
+#adoption-history .adoption-card-label {font-size:.75rem;font-weight:800;color:var(--text-muted);text-transform:uppercase;letter-spacing:.035em}
+#adoption-history .adoption-card-meta .badge {white-space:normal;max-width:100%;overflow-wrap:normal;word-break:normal;line-height:1.3;text-align:center}
+#adoption-history .adoption-card-actions {grid-column:2;grid-row:1 / span 3;min-width:0;display:flex;flex-direction:column;align-items:stretch;gap:12px;border-left:1px solid var(--border-color);padding-left:20px}
+#adoption-history .return-request-form {display:flex;flex-direction:column;gap:10px;width:100%;min-width:0;margin:0}
+#adoption-history .adoption-return-label {display:block;font-size:.8rem;color:var(--text-muted);font-weight:800;letter-spacing:.03em}
+#adoption-history .return-request-form textarea {display:block;box-sizing:border-box;width:100%;max-width:100%;min-width:0;min-height:110px;resize:vertical;margin:0;padding:12px 14px;line-height:1.5;font-size:.92rem}
+#adoption-history .adoption-return-submit {width:100%;max-width:100%;box-sizing:border-box;padding:11px 14px;white-space:normal;text-align:center;line-height:1.35}
+#adoption-history .adoption-card-actions > a {align-self:flex-start}
+#adoption-history .adoption-history-empty {padding:24px;text-align:center;color:var(--text-muted)}
+@media(max-width:1050px) {
+ #adoption-history .adoption-history-card {grid-template-columns:minmax(0,1fr);gap:12px;padding:16px}
+ #adoption-history .adoption-card-pet,#adoption-history .adoption-card-meta,#adoption-history .adoption-card-actions {grid-column:1;grid-row:auto}
+ #adoption-history .adoption-card-actions {border-left:0;border-top:1px solid var(--border-color);padding-left:0;padding-top:14px;margin-top:4px}
+}
+@media(max-width:480px) {
+ #adoption-history {padding:16px 12px!important}
+ #adoption-history .adoption-history-card {padding:14px 12px;gap:10px}
+ #adoption-history .adoption-card-meta {justify-content:space-between}
+ #adoption-history .adoption-return-submit {font-size:.86rem}
+}
+</style>
 </head>
 
 <body>
@@ -2800,9 +2829,9 @@ body[data-dashboard-view="lost"] .topbar { display:none; }
                     <h3><i class="fas fa-file-alt" style="color:var(--secondary);"></i> Adoption History</h3>
                     <?php if ($return_message !== ''): ?><p class="alert" style="background:var(--bg-main);color:var(--text-dark);"><?php echo htmlspecialchars($return_message,ENT_QUOTES,'UTF-8'); ?></p><?php endif; ?>
                     <?php if ($app_success !== ''): ?><p class="alert" style="background:var(--bg-main);color:var(--text-dark);"><?php echo htmlspecialchars($app_success,ENT_QUOTES,'UTF-8'); ?></p><?php endif; ?>
-                    <table class="history-table">
-                        <thead><tr><th>Pet</th><th>Date Applied</th><th>Status</th><th>Action</th></tr></thead>
-                        <tbody>
+                    <div class="adoption-history-cards">
+                        
+                        
                             <?php 
                             $history_sql = "SELECT a.*, p.name as pet_name, p.breed FROM adoption_applications a JOIN pets p ON a.pet_id = p.id WHERE a.user_id = '$user_id' ORDER BY a.id DESC";
                             $history_res = mysqli_query($conn, $history_sql);
@@ -2813,11 +2842,11 @@ body[data-dashboard-view="lost"] .topbar { display:none; }
                                     if($status == 'approved' || $status == 'adopted') $badge_class = "badge-success";
                                     if($status == 'rejected') $badge_class = "badge-danger";
                                     ?>
-                                    <tr id="application-<?php echo (int)$app['id']; ?>">
-                                        <td data-label="Pet"><strong><?php echo htmlspecialchars($app['pet_name']); ?></strong><br><span style="font-size:0.75rem; color:var(--text-light);"><?php echo htmlspecialchars($app['breed']); ?></span></td>
-                                        <td data-label="Date Applied"><?php echo isset($app['application_date']) ? date('M d, Y', strtotime($app['application_date'])) : 'Unknown'; ?></td>
-                                        <td data-label="Status"><span class="badge <?php echo $badge_class; ?>"><?php echo htmlspecialchars($app['status']); ?></span></td>
-                                        <td data-label="Action">
+                                    <article class="adoption-history-card" id="application-<?php echo (int)$app['id']; ?>">
+                                        <div class="adoption-card-pet"><strong><?php echo htmlspecialchars($app['pet_name']); ?></strong><br><span style="font-size:0.75rem; color:var(--text-light);"><?php echo htmlspecialchars($app['breed']); ?></span></div>
+                                        <div class="adoption-card-meta"><span class="adoption-card-label">Date Applied</span><?php echo isset($app['application_date']) ? date('M d, Y', strtotime($app['application_date'])) : 'Unknown'; ?></div>
+                                        <div class="adoption-card-meta"><span class="adoption-card-label">Status</span><span class="badge <?php echo $badge_class; ?>"><?php echo htmlspecialchars($app['status']); ?></span></div>
+                                        <div class="adoption-card-actions">
                                             <?php if($status == 'approved' || $status == 'adopted'): ?>
                                                 <?php if (isset($returnStatuses[(int)$app['id']]) && $returnStatuses[(int)$app['id']] !== 'Rejected'): ?>
                                                     <span style="display:block;font-size:.8rem;">Return: <?php echo htmlspecialchars($returnStatuses[(int)$app['id']],ENT_QUOTES,'UTF-8'); ?></span>
@@ -2826,9 +2855,9 @@ body[data-dashboard-view="lost"] .topbar { display:none; }
                                                         <input type="hidden" name="request_pet_return" value="1">
                                                         <input type="hidden" name="return_application_id" value="<?php echo (int)$app['id']; ?>">
                                                         <input type="hidden" name="adoption_client_csrf" value="<?php echo htmlspecialchars($_SESSION['adoption_client_csrf'],ENT_QUOTES,'UTF-8'); ?>">
-                                                        <label for="return-reason-<?php echo (int)$app['id']; ?>" style="display:block;font-size:.75rem;">Pet Return Request</label>
-                                                        <textarea id="return-reason-<?php echo (int)$app['id']; ?>" name="return_reason" minlength="10" maxlength="2000" required rows="2" placeholder="Explain why you need to return this pet (minimum 10 characters)"></textarea>
-                                                        <button type="submit" class="btn btn-outline" style="padding:8px 12px;"><i class="fas fa-undo-alt"></i> Request Pet Return</button>
+                                                        <label for="return-reason-<?php echo (int)$app['id']; ?>" class="adoption-return-label">Pet Return Request</label>
+                                                        <textarea id="return-reason-<?php echo (int)$app['id']; ?>" name="return_reason" minlength="10" maxlength="2000" required rows="3" placeholder="Explain why you need to return this pet (minimum 10 characters)"></textarea>
+                                                        <button type="submit" class="btn btn-outline adoption-return-submit"><i class="fas fa-undo-alt"></i> Request Pet Return</button>
                                                     </form>
                                                 <?php endif; ?>
                                                 <a href="client_dashboard.php#smart_monitor" style="color:var(--success); font-weight:800; font-size: 0.85rem;"><i class="fas fa-heartbeat"></i> Vitals</a>
@@ -2837,16 +2866,16 @@ body[data-dashboard-view="lost"] .topbar { display:none; }
                                             <?php else: ?>
                                                 <span style="color:var(--text-light); font-size:0.85rem; font-weight:700;">Closed</span>
                                             <?php endif; ?>
-                                        </td>
-                                    </tr>
+                                        </div>
+                                    </article>
                                     <?php
                                 }
                             } else {
-                                echo "<tr><td colspan='4' style='text-align:center; padding:30px; color:var(--text-muted);'>No applications found. Start your journey today!</td></tr>";
+                                echo "<tr><td colspan='4' style='text-align:center; padding:30px; color:var(--text-muted);'>No applications found. Start your journey today!</div></article>";
                             }
                             ?>
-                        </tbody>
-                    </table>
+                        
+                    </div>
                 </div>
 
                 
