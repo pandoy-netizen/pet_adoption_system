@@ -2355,6 +2355,25 @@ if ($hq) {
 @media(max-width:520px){.admin-profile-panel{padding:22px 16px}.admin-profile-header{gap:12px}.admin-profile-photo{width:64px;height:64px}}
 
 .shelter-map-layout{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(250px,.6fr);gap:16px;margin:18px 0}.shelter-admin-map{height:380px;border-radius:16px;overflow:hidden;border:1px solid var(--border-color);z-index:1}.shelter-map-help{padding:18px;border-radius:16px;background:var(--bg-main);color:var(--text-muted);line-height:1.6}.shelter-map-help button{margin-top:10px}.shelter-schedule{border:1px solid var(--border-color);border-radius:15px;padding:16px;margin-top:16px}.shelter-schedule h3{margin:0 0 6px}.shelter-day{display:grid;grid-template-columns:minmax(110px,1fr) minmax(110px,1fr) minmax(110px,1fr);gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border-color)}.shelter-day:last-child{border:0}.shelter-day label{display:flex;gap:7px;align-items:center;font-weight:700}.shelter-day input[type=time]{width:100%;box-sizing:border-box;border:1px solid var(--border-color);border-radius:9px;background:var(--bg-surface);color:var(--text-dark);padding:10px}.shelter-day input[type=checkbox]{width:auto}.shelter-hours-badge{display:inline-flex;padding:5px 10px;border-radius:999px;font-size:.78rem;font-weight:800;background:var(--badge-pending-bg);color:var(--badge-pending-text)}.shelter-hours-badge.open{background:var(--badge-success-bg);color:var(--badge-success-text)}.shelter-hours-badge.closed{background:var(--badge-danger-bg);color:var(--badge-danger-text)}@media(max-width:800px){.shelter-map-layout{grid-template-columns:1fr}.shelter-day{grid-template-columns:1fr 1fr}.shelter-day label{grid-column:1/-1}}
+
+/* Pet return request details */
+.return-detail-card{border:1px solid var(--border-color);border-radius:14px;padding:20px;overflow-wrap:anywhere;min-width:0}
+.return-detail-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.return-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.return-detail-panel{border:1px solid var(--border-color);border-radius:12px;padding:16px;min-width:0;background:var(--bg-surface)}
+.return-detail-panel h3{font-size:1rem;margin:0 0 14px;color:var(--text-dark)}
+.return-detail-identity{display:flex;align-items:center;gap:14px;min-width:0}
+.return-detail-identity>div:last-child{min-width:0;overflow-wrap:anywhere}
+.return-detail-photo{width:110px;height:110px;flex:0 0 110px;border-radius:12px;background:var(--bg-main);display:flex;align-items:center;justify-content:center;overflow:hidden;color:var(--text-muted);font-size:30px}
+.return-detail-photo img{width:100%;height:100%;object-fit:cover}
+.return-adopter-photo{width:76px;height:76px;flex-basis:76px;border-radius:50%}
+.return-detail-muted{font-size:.88rem;color:var(--text-muted);margin-top:5px}
+.return-detail-contact{display:grid;gap:9px;margin-top:14px}
+.return-detail-contact>div{display:grid;grid-template-columns:75px minmax(0,1fr);gap:8px;font-size:.9rem}
+.return-detail-contact span{overflow-wrap:anywhere}
+@media(max-width:850px){.return-detail-grid{grid-template-columns:1fr}}
+@media(max-width:480px){.return-detail-card{padding:12px}.return-detail-panel{padding:12px}.return-detail-photo{width:85px;height:85px;flex-basis:85px}.return-adopter-photo{width:65px;height:65px;flex-basis:65px}}
+
 </style>
 <style>
 .pet-card-img-wrap:has(.rescue-photo-placeholder){position:relative;background:linear-gradient(135deg,#172b45,#263e56);overflow:hidden}
@@ -4132,13 +4151,54 @@ input, select, textarea { min-width: 0; }
             <h2 style="margin-top:0;"><i class="fas fa-undo"></i> Pet Return Requests</h2>
             <p style="color:var(--text-muted);">Review the request first. Mark Received only after the pet is physically handed over to the shelter. Returned pets move to Intake, not directly to Available.</p>
             <?php if ($returnAdminMessage!==''): ?><p style="color:var(--danger);"><?php echo htmlspecialchars($returnAdminMessage,ENT_QUOTES,'UTF-8'); ?></p><?php endif; ?>
-            <?php $returns=$conn->query("SELECT r.*,p.name AS pet_name,u.`$u_name_field` AS adopter_name FROM pet_returns r LEFT JOIN pets p ON p.id=r.pet_id LEFT JOIN users u ON u.id=r.user_id ORDER BY FIELD(r.status,'Pending','Approved','Rejected','Received'),r.id DESC"); ?>
+            <?php $returns=$conn->query("SELECT r.*,p.name AS pet_name,p.image AS pet_image,p.species AS pet_species,p.breed AS pet_breed,p.age AS pet_age,p.gender AS pet_gender,u.`$u_name_field` AS adopter_name,u.email AS adopter_email,u.phone AS adopter_phone,u.address AS adopter_address,u.profile_photo AS adopter_photo FROM pet_returns r LEFT JOIN pets p ON p.id=r.pet_id LEFT JOIN users u ON u.id=r.user_id ORDER BY FIELD(r.status,'Pending','Approved','Rejected','Received'),r.id DESC"); ?>
             <?php if ($returns && $returns->num_rows): ?>
             <div style="display:grid;gap:14px;">
             <?php while($ret=$returns->fetch_assoc()): ?>
-                <div style="border:1px solid var(--border-color);border-radius:12px;padding:16px;overflow-wrap:anywhere;">
-                    <strong><?php echo htmlspecialchars($ret['pet_name'] ?? 'Pet',ENT_QUOTES,'UTF-8'); ?></strong> — <?php echo htmlspecialchars($ret['adopter_name'] ?? 'Adopter',ENT_QUOTES,'UTF-8'); ?>
-                    <span class="badge badge-pending"><?php echo htmlspecialchars($ret['status'],ENT_QUOTES,'UTF-8'); ?></span>
+                <?php
+                    $petImageRaw = trim((string)($ret['pet_image'] ?? ''));
+                    $petImageUrl = '';
+                    if ($petImageRaw !== '') {
+                        if (preg_match('~^https?://~i', $petImageRaw)) $petImageUrl = $petImageRaw;
+                        elseif (preg_match('~^(?:uploads/)?[a-zA-Z0-9_./-]+$~', $petImageRaw) && !str_contains($petImageRaw, '..')) $petImageUrl = str_starts_with($petImageRaw, 'uploads/') ? $petImageRaw : 'uploads/' . $petImageRaw;
+                    }
+                    $adopterPhotoRaw = trim((string)($ret['adopter_photo'] ?? ''));
+                    $adopterPhotoUrl = '';
+                    if ($adopterPhotoRaw !== '') {
+                        if (preg_match('~^https?://~i', $adopterPhotoRaw)) $adopterPhotoUrl = $adopterPhotoRaw;
+                        elseif (preg_match('~^(?:uploads/)?[a-zA-Z0-9_./-]+$~', $adopterPhotoRaw) && !str_contains($adopterPhotoRaw, '..')) $adopterPhotoUrl = str_starts_with($adopterPhotoRaw, 'uploads/') ? $adopterPhotoRaw : 'uploads/' . $adopterPhotoRaw;
+                    }
+                    $retEscape = static fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+                ?>
+                <div class="return-detail-card">
+                    <div class="return-detail-header">
+                        <strong>Return Request #<?php echo (int)$ret['id']; ?></strong>
+                        <span class="badge badge-pending"><?php echo $retEscape($ret['status']); ?></span>
+                    </div>
+                    <div class="return-detail-grid">
+                        <section class="return-detail-panel">
+                            <h3><i class="fas fa-paw"></i> Pet Information</h3>
+                            <div class="return-detail-identity">
+                                <div class="return-detail-photo">
+                                    <?php if ($petImageUrl !== ''): ?><img src="<?php echo $retEscape($petImageUrl); ?>" alt="Photo of <?php echo $retEscape($ret['pet_name'] ?? 'pet'); ?>" loading="lazy" onerror="this.style.display='none';this.parentNode.querySelector('i').style.display='block';"><?php endif; ?>
+                                    <i class="fas fa-paw" style="<?php echo $petImageUrl !== '' ? 'display:none;' : ''; ?>"></i>
+                                </div>
+                                <div><strong><?php echo $retEscape($ret['pet_name'] ?? 'Pet'); ?></strong><div class="return-detail-muted"><?php echo $retEscape($ret['pet_species'] ?? ''); ?><?php if (!empty($ret['pet_breed'])): ?> · <?php echo $retEscape($ret['pet_breed']); ?><?php endif; ?></div><div class="return-detail-muted">Age: <?php echo $retEscape($ret['pet_age'] ?? 'N/A'); ?> · <?php echo $retEscape($ret['pet_gender'] ?: 'Not specified'); ?></div></div>
+                            </div>
+                        </section>
+                        <section class="return-detail-panel">
+                            <h3><i class="fas fa-user-circle"></i> Adopter Profile</h3>
+                            <div class="return-detail-identity">
+                                <div class="return-detail-photo return-adopter-photo">
+                                    <?php if ($adopterPhotoUrl !== ''): ?><img src="<?php echo $retEscape($adopterPhotoUrl); ?>" alt="Adopter profile" loading="lazy" onerror="this.style.display='none';this.parentNode.querySelector('i').style.display='block';"><?php endif; ?>
+                                    <i class="fas fa-user" style="<?php echo $adopterPhotoUrl !== '' ? 'display:none;' : ''; ?>"></i>
+                                </div>
+                                <div><strong><?php echo $retEscape($ret['adopter_name'] ?? 'Adopter'); ?></strong><div class="return-detail-muted">User ID: <?php echo (int)$ret['user_id']; ?></div></div>
+                            </div>
+                            <div class="return-detail-contact"><div><b>Email</b><span><?php echo $retEscape($ret['adopter_email'] ?: 'Not provided'); ?></span></div><div><b>Phone</b><span><?php echo $retEscape($ret['adopter_phone'] ?: 'Not provided'); ?></span></div><div><b>Address</b><span><?php echo $retEscape($ret['adopter_address'] ?: 'Not provided'); ?></span></div></div>
+                        </section>
+                    </div>
+                    <p class="return-detail-muted">Requested: <?php echo $retEscape($ret['requested_at'] ?? ''); ?> · Application #<?php echo (int)$ret['application_id']; ?></p>
                     <p><strong>Reason:</strong> <?php echo nl2br(htmlspecialchars($ret['reason'],ENT_QUOTES,'UTF-8')); ?></p>
                     <?php if ($ret['admin_notes']): ?><p><strong>Admin notes:</strong> <?php echo nl2br(htmlspecialchars($ret['admin_notes'],ENT_QUOTES,'UTF-8')); ?></p><?php endif; ?>
                     <?php if (in_array($ret['status'],['Pending','Approved'],true)): ?>
