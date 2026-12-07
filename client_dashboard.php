@@ -461,20 +461,59 @@ if (isset($_POST['update_profile'])) {
 }
 
 
-if(isset($_POST['submit_application'])){
-    $pet_id = mysqli_real_escape_string($conn, $_POST['pet_id']);
-    $living_space = mysqli_real_escape_string($conn, $_POST['app_home']);
-    $experience = mysqli_real_escape_string($conn, $_POST['app_exp']);
-    $activity = mysqli_real_escape_string($conn, $_POST['app_act'] ?? 'Moderate');
-    $children = mysqli_real_escape_string($conn, $_POST['app_kids'] ?? 'No');
-    $app_date = date("Y-m-d H:i:s");
 
-    $sql = "INSERT INTO adoption_applications (user_id, pet_id, living_space, experience_level, activity_level, with_children, status, application_date) 
-            VALUES ('$user_id', '$pet_id', '$living_space', '$experience', '$activity', '$children', 'Pending', '$app_date')";
-    if(mysqli_query($conn, $sql)) { $app_success = "Your adoption application has been submitted and is currently Pending review!"; }
-    $scroll_target = "profile"; 
+$adoptionPolicyVersion = '2026-12-07';
+$adoptionPolicyText = 'I agree to provide proper food, clean water, safe shelter, exercise and veterinary care; never abandon, abuse or transfer the pet without notifying the shelter; provide accurate application information; cooperate with shelter screening and follow-up; and contact the shelter if I can no longer care for the pet. An adoption or return request is subject to shelter review. Approval of a return does not mean the animal has been received.';
+if (empty($_SESSION['adoption_client_csrf'])) $_SESSION['adoption_client_csrf'] = bin2hex(random_bytes(32));
+$conn->query("CREATE TABLE IF NOT EXISTS adoption_policy_acceptances (id INT AUTO_INCREMENT PRIMARY KEY, application_id INT NOT NULL, user_id INT NOT NULL, policy_version VARCHAR(30) NOT NULL, accepted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY unique_policy_application (application_id))");
+$conn->query("CREATE TABLE IF NOT EXISTS pet_returns (id INT AUTO_INCREMENT PRIMARY KEY, application_id INT NOT NULL, pet_id INT NOT NULL, user_id INT NOT NULL, reason TEXT NOT NULL, status VARCHAR(40) NOT NULL DEFAULT 'Pending', admin_notes TEXT NULL, requested_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, reviewed_at DATETIME NULL, received_at DATETIME NULL, INDEX (application_id), INDEX (pet_id))");
+$return_message = '';
+if (isset($_POST['request_pet_return'])) {
+    $scroll_target = 'profile';
+    try {
+        if (!hash_equals($_SESSION['adoption_client_csrf'], (string)($_POST['adoption_client_csrf'] ?? ''))) throw new RuntimeException('Session expired. Refresh and try again.');
+        $applicationId = (int)($_POST['return_application_id'] ?? 0);
+        $reason = trim((string)($_POST['return_reason'] ?? ''));
+        if ($applicationId < 1 || mb_strlen($reason) < 10 || mb_strlen($reason) > 2000) throw new RuntimeException('Please provide a return reason of 10–2000 characters.');
+        $stmt = $conn->prepare("SELECT a.pet_id FROM adoption_applications a JOIN pets p ON p.id=a.pet_id WHERE a.id=? AND a.user_id=? AND a.status IN ('Approved','Adopted') AND p.status='Adopted' LIMIT 1");
+        $stmt->bind_param('ii', $applicationId, $user_id); $stmt->execute(); $owned = $stmt->get_result()->fetch_assoc(); $stmt->close();
+        if (!$owned) throw new RuntimeException('This adoption is not eligible for a return request.');
+        $stmt = $conn->prepare("SELECT id FROM pet_returns WHERE application_id=? AND status IN ('Pending','Approved','Received') LIMIT 1");
+        $stmt->bind_param('i', $applicationId); $stmt->execute(); $existing = $stmt->get_result()->fetch_assoc(); $stmt->close();
+        if ($existing) throw new RuntimeException('A return request already exists for this adoption.');
+        $petId = (int)$owned['pet_id'];
+        $stmt = $conn->prepare("INSERT INTO pet_returns (application_id,pet_id,user_id,reason) VALUES (?,?,?,?)");
+        $stmt->bind_param('iiis', $applicationId,$petId,$user_id,$reason); $stmt->execute(); $stmt->close();
+        $return_message = 'Return request submitted. The shelter must review it before any handover.';
+    } catch (Throwable $e) { $return_message = $e instanceof RuntimeException ? $e->getMessage() : 'Could not submit return request.'; error_log('Pet return: '.$e->getMessage()); }
 }
+$returnStatuses = [];
+$stmt = $conn->prepare('SELECT application_id,status FROM pet_returns WHERE user_id=? ORDER BY id DESC');
+$stmt->bind_param('i',$user_id); $stmt->execute(); $res=$stmt->get_result();
+while ($rr=$res->fetch_assoc()) if (!isset($returnStatuses[(int)$rr['application_id']])) $returnStatuses[(int)$rr['application_id']]=$rr['status'];
+$stmt->close();
 
+if (isset($_POST['submit_application'])) {
+    $scroll_target = 'profile';
+    try {
+        if (!hash_equals($_SESSION['adoption_client_csrf'], (string)($_POST['adoption_client_csrf'] ?? ''))) throw new RuntimeException('Session expired. Refresh and try again.');
+        if (($_POST['accept_adoption_policy'] ?? '') !== '1') throw new RuntimeException('Please read and accept the adoption policy.');
+        $petId = (int)($_POST['pet_id'] ?? 0);
+        $living = (string)($_POST['app_home'] ?? ''); $experience = (string)($_POST['app_exp'] ?? '');
+        $activity = (string)($_POST['app_act'] ?? 'Moderate'); $children = (string)($_POST['app_kids'] ?? 'No');
+        if ($petId < 1 || !in_array($living,['Apartment','House'],true) || !in_array($experience,['Beginner','Experienced'],true) || !in_array($activity,['Low','Moderate','High'],true) || !in_array($children,['Yes','No'],true)) throw new RuntimeException('Please complete the adoption screening questions.');
+        $conn->begin_transaction();
+        $stmt=$conn->prepare('SELECT status FROM pets WHERE id=? FOR UPDATE'); $stmt->bind_param('i',$petId); $stmt->execute(); $pet=$stmt->get_result()->fetch_assoc(); $stmt->close();
+        if (!$pet || strcasecmp($pet['status'],'Available') !== 0) throw new RuntimeException('This pet is no longer available.');
+        $stmt=$conn->prepare("SELECT id FROM adoption_applications WHERE user_id=? AND pet_id=? AND status IN ('Pending','Approved','Adopted') LIMIT 1"); $stmt->bind_param('ii',$user_id,$petId); $stmt->execute(); $duplicate=$stmt->get_result()->fetch_assoc(); $stmt->close();
+        if ($duplicate) throw new RuntimeException('You already have an active application for this pet.');
+        $stmt=$conn->prepare("INSERT INTO adoption_applications (user_id,pet_id,living_space,experience_level,activity_level,with_children,status,application_date) VALUES (?,?,?,?,?,?,'Pending',NOW())");
+        $stmt->bind_param('iissss',$user_id,$petId,$living,$experience,$activity,$children); $stmt->execute(); $appId=$conn->insert_id; $stmt->close();
+        $stmt=$conn->prepare('INSERT INTO adoption_policy_acceptances (application_id,user_id,policy_version) VALUES (?,?,?)'); $stmt->bind_param('iis',$appId,$user_id,$adoptionPolicyVersion); $stmt->execute(); $stmt->close();
+        $conn->commit();
+        $app_success='Application submitted! Your policy acceptance was recorded and screening is pending.';
+    } catch (Throwable $e) { try { $conn->rollback(); } catch(Throwable $ignored) {} $app_success=$e->getMessage(); error_log('Adoption application: '.$e->getMessage()); }
+}
 
 if(isset($_POST['submit_stray'])){
     $address = mysqli_real_escape_string($conn, $_POST['address']);
@@ -2703,6 +2742,8 @@ body[data-dashboard-view="lost"] .topbar { display:none; }
                 
                 <div class="form-container mobile-history-panel">
                     <h3><i class="fas fa-file-alt" style="color:var(--secondary);"></i> Adoption History</h3>
+                    <?php if ($return_message !== ''): ?><p class="alert" style="background:var(--bg-main);color:var(--text-dark);"><?php echo htmlspecialchars($return_message,ENT_QUOTES,'UTF-8'); ?></p><?php endif; ?>
+                    <?php if ($app_success !== ''): ?><p class="alert" style="background:var(--bg-main);color:var(--text-dark);"><?php echo htmlspecialchars($app_success,ENT_QUOTES,'UTF-8'); ?></p><?php endif; ?>
                     <table class="history-table">
                         <thead><tr><th>Pet</th><th>Date Applied</th><th>Status</th><th>Action</th></tr></thead>
                         <tbody>
@@ -2722,6 +2763,17 @@ body[data-dashboard-view="lost"] .topbar { display:none; }
                                         <td data-label="Status"><span class="badge <?php echo $badge_class; ?>"><?php echo htmlspecialchars($app['status']); ?></span></td>
                                         <td data-label="Action">
                                             <?php if($status == 'approved' || $status == 'adopted'): ?>
+                                                <?php if (isset($returnStatuses[(int)$app['id']]) && $returnStatuses[(int)$app['id']] !== 'Rejected'): ?>
+                                                    <span style="display:block;font-size:.8rem;">Return: <?php echo htmlspecialchars($returnStatuses[(int)$app['id']],ENT_QUOTES,'UTF-8'); ?></span>
+                                                <?php else: ?>
+                                                    <form method="POST" action="client_dashboard.php#profile" style="margin-top:8px;">
+                                                        <input type="hidden" name="request_pet_return" value="1">
+                                                        <input type="hidden" name="return_application_id" value="<?php echo (int)$app['id']; ?>">
+                                                        <input type="hidden" name="adoption_client_csrf" value="<?php echo htmlspecialchars($_SESSION['adoption_client_csrf'],ENT_QUOTES,'UTF-8'); ?>">
+                                                        <textarea name="return_reason" minlength="10" maxlength="2000" required rows="2" placeholder="Reason for return (minimum 10 characters)" style="min-width:180px;margin:5px 0;"></textarea>
+                                                        <button type="submit" class="btn btn-outline" style="padding:8px 12px;">Request Pet Return</button>
+                                                    </form>
+                                                <?php endif; ?>
                                                 <a href="client_dashboard.php#smart_monitor" style="color:var(--success); font-weight:800; font-size: 0.85rem;"><i class="fas fa-heartbeat"></i> Vitals</a>
                                             <?php elseif($status == 'pending'): ?>
                                                 <a href="#" style="color:var(--danger); font-size:0.85rem; font-weight: 700;"><i class="fas fa-times"></i> Withdraw</a>
@@ -3012,6 +3064,14 @@ body[data-dashboard-view="lost"] .topbar { display:none; }
                             </select>
                         </div>
                     </div>
+                    <div class="form-group"><label>Activity Level</label><select name="app_act" required><option value="Low">Low</option><option value="Moderate" selected>Moderate</option><option value="High">High</option></select></div>
+                    <div class="form-group"><label>Children in Household</label><select name="app_kids" required><option value="No">No</option><option value="Yes">Yes</option></select></div>
+                    <div style="background:var(--bg-main);padding:18px;border-radius:12px;border:1px solid var(--border-color);margin:16px 0;">
+                        <strong>Adoption Policy (<?php echo htmlspecialchars($adoptionPolicyVersion); ?>)</strong>
+                        <p style="line-height:1.7;color:var(--text-muted);"><?php echo htmlspecialchars($adoptionPolicyText,ENT_QUOTES,'UTF-8'); ?></p>
+                        <label style="display:flex;align-items:flex-start;gap:10px;text-transform:none;letter-spacing:normal;"><input type="checkbox" name="accept_adoption_policy" value="1" required style="width:auto;margin:4px 0;"> I have read and agree to the adoption policy.</label>
+                    </div>
+                    <input type="hidden" name="adoption_client_csrf" value="<?php echo htmlspecialchars($_SESSION['adoption_client_csrf'],ENT_QUOTES,'UTF-8'); ?>">
                     <button type="submit" name="submit_application" class="btn btn-primary" style="margin-top:10px; width:100%; font-size: 1.1rem; padding: 16px;">Submit Application to Review</button>
                 </form>
             </div>
