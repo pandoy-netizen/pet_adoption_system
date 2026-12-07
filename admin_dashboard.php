@@ -4132,7 +4132,7 @@ input, select, textarea { min-width: 0; }
             <h2 style="margin-top:0;"><i class="fas fa-undo"></i> Pet Return Requests</h2>
             <p style="color:var(--text-muted);">Review the request first. Mark Received only after the pet is physically handed over to the shelter. Returned pets move to Intake, not directly to Available.</p>
             <?php if ($returnAdminMessage!==''): ?><p style="color:var(--danger);"><?php echo htmlspecialchars($returnAdminMessage,ENT_QUOTES,'UTF-8'); ?></p><?php endif; ?>
-            <?php $returns=$conn->query("SELECT r.*,p.name AS pet_name,u.name AS adopter_name FROM pet_returns r LEFT JOIN pets p ON p.id=r.pet_id LEFT JOIN users u ON u.id=r.user_id ORDER BY FIELD(r.status,'Pending','Approved','Rejected','Received'),r.id DESC"); ?>
+            <?php $returns=$conn->query("SELECT r.*,p.name AS pet_name,u.`$u_name_field` AS adopter_name FROM pet_returns r LEFT JOIN pets p ON p.id=r.pet_id LEFT JOIN users u ON u.id=r.user_id ORDER BY FIELD(r.status,'Pending','Approved','Rejected','Received'),r.id DESC"); ?>
             <?php if ($returns && $returns->num_rows): ?>
             <div style="display:grid;gap:14px;">
             <?php while($ret=$returns->fetch_assoc()): ?>
