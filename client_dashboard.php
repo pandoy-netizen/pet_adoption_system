@@ -344,6 +344,50 @@ if (!isset($_POST['mark_notifications_read'])) {
 }
 
 
+if (empty($_SESSION['adoption_client_csrf'])) $_SESSION['adoption_client_csrf'] = bin2hex(random_bytes(32));
+if (isset($_POST['open_client_notification'])) {
+    $notificationId = (int)($_POST['notification_id'] ?? 0);
+    $token = (string)($_POST['notification_csrf'] ?? '');
+    if (!hash_equals((string)$_SESSION['adoption_client_csrf'], $token)) {
+        http_response_code(403);
+        exit('Invalid notification request.');
+    }
+    $stmt = $conn->prepare('SELECT type, message FROM client_notifications WHERE id=? AND user_id=? LIMIT 1');
+    $stmt->bind_param('ii', $notificationId, $user_id);
+    $stmt->execute();
+    $noticeToOpen = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if (!$noticeToOpen) {
+        header('Location: client_dashboard.php');
+        exit;
+    }
+    $stmt = $conn->prepare('UPDATE client_notifications SET is_read=1 WHERE id=? AND user_id=?');
+    $stmt->bind_param('ii', $notificationId, $user_id);
+    $stmt->execute();
+    $stmt->close();
+    $type = strtolower((string)$noticeToOpen['type']);
+    $destination = 'client_dashboard.php?view=account#profile';
+    if ($type === 'appointment') $destination = 'client_dashboard.php#appointments';
+    elseif ($type === 'rescue') $destination = 'client_dashboard.php?view=account#my-rescue-reports';
+    elseif ($type === 'donation') $destination = 'client_dashboard.php?view=account#profile';
+    elseif ($type === 'community') $destination = 'client_dashboard.php#community_feed';
+    elseif ($type === 'lost') $destination = 'client_dashboard.php?view=lost#lost_found';
+    elseif ($type === 'application' || $type === 'adoption' || $type === 'return') {
+        $destination = 'client_dashboard.php?view=account#adoption-history';
+        if ($type === 'application' && preg_match('/application for (.*?) is currently /i', (string)$noticeToOpen['message'], $matches)) {
+            $petName = trim($matches[1]);
+            $stmt = $conn->prepare('SELECT a.id FROM adoption_applications a JOIN pets p ON p.id=a.pet_id WHERE a.user_id=? AND p.name=? ORDER BY a.id DESC LIMIT 1');
+            $stmt->bind_param('is', $user_id, $petName);
+            $stmt->execute();
+            $matched = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+            if ($matched) $destination = 'client_dashboard.php?view=account#application-' . (int)$matched['id'];
+        }
+    }
+    header('Location: ' . $destination, true, 303);
+    exit;
+}
+
 if (isset($_POST['mark_notifications_read'])) {
     mysqli_query($conn, "UPDATE client_notifications SET is_read=1 WHERE user_id='$user_id'");
     header("Location: client_dashboard.php");
@@ -469,7 +513,7 @@ $conn->query("CREATE TABLE IF NOT EXISTS adoption_policy_acceptances (id INT AUT
 $conn->query("CREATE TABLE IF NOT EXISTS pet_returns (id INT AUTO_INCREMENT PRIMARY KEY, application_id INT NOT NULL, pet_id INT NOT NULL, user_id INT NOT NULL, reason TEXT NOT NULL, status VARCHAR(40) NOT NULL DEFAULT 'Pending', admin_notes TEXT NULL, requested_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, reviewed_at DATETIME NULL, received_at DATETIME NULL, INDEX (application_id), INDEX (pet_id))");
 $return_message = '';
 if (isset($_POST['request_pet_return'])) {
-    $scroll_target = 'profile';
+    $scroll_target = 'adoption-history';
     try {
         if (!hash_equals($_SESSION['adoption_client_csrf'], (string)($_POST['adoption_client_csrf'] ?? ''))) throw new RuntimeException('Session expired. Refresh and try again.');
         $applicationId = (int)($_POST['return_application_id'] ?? 0);
@@ -1225,6 +1269,13 @@ html { scroll-padding-top: 100px; }
 .notification-panel-empty p{margin:6px 0 0;font-size:.85rem}
 @media(max-width:992px){.compact-nav.active .nav-more-menu{overflow:visible}.notification-panel{right:0}}
 @media(max-width:480px){.notification-panel{position:fixed;top:75px;right:12px;left:12px;width:auto;max-height:calc(100dvh - 90px)}}
+.notification-entry-click{display:flex;align-items:flex-start;gap:12px;width:100%;padding:14px 16px;border:0;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer;}
+.notification-entry-click:hover,.notification-entry-click:focus-visible{background:var(--bg-main);outline:2px solid transparent;}
+.notification-entry-click .notification-entry-body{flex:1;min-width:0;}
+#adoption-history, tr[id^="application-"]{scroll-margin-top:110px;}
+tr[id^="application-"]:target{outline:3px solid var(--primary);background:var(--primary-light);}
+.return-request-form{margin-top:8px;min-width:190px;}
+.return-request-form textarea{min-width:180px;margin:5px 0;}
 </style>
 <style>
 .shelter-finder-controls{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px}.shelter-finder-controls input,.shelter-finder-controls select,.shelter-review-panel select,.shelter-review-panel textarea{padding:13px 15px;border-radius:12px;border:1px solid var(--border-color);background:var(--bg-surface);color:var(--text-dark);font:inherit}.shelter-finder-controls input{flex:2;min-width:200px}.shelter-finder-controls select{flex:1;min-width:175px}.shelter-hint{color:var(--text-muted);font-size:.9rem}.shelter-finder-layout{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(310px,1fr);gap:20px}.shelter-finder-layout #shelterFinderMap{height:550px;border-radius:20px;border:1px solid var(--border-color);z-index:1}.shelter-finder-list{max-height:550px;overflow-y:auto;display:flex;flex-direction:column;gap:12px}.shelter-finder-card,.shelter-review-panel{background:var(--bg-surface);border:1px solid var(--border-color);padding:18px;border-radius:16px;box-shadow:var(--shadow-sm)}.shelter-finder-card h3{margin:0 0 6px;font-size:1.08rem}.shelter-finder-card p{margin:5px 0;color:var(--text-muted);font-size:.88rem}.shelter-card-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.shelter-card-actions button,.shelter-card-actions a{font:700 .8rem Nunito,sans-serif;padding:9px 12px;border-radius:9px;background:var(--primary-light);color:var(--text-dark);border:0;cursor:pointer}.shelter-client-notice{padding:14px;border-radius:12px;background:var(--primary-light);margin:14px 0}.shelter-review-panel{margin-top:22px}.shelter-review-panel[hidden]{display:none}.shelter-review-panel form{display:grid;gap:12px}.shelter-review-panel label{display:grid;gap:7px;font-weight:700}@media(max-width:850px){.shelter-finder-layout{grid-template-columns:1fr}.shelter-finder-layout #shelterFinderMap{height:370px}.shelter-finder-list{max-height:none}}
@@ -1929,7 +1980,11 @@ input, textarea, select { max-width:100%; min-width:0; }
                 <div class="notification-panel-list">
                     <?php if (count($notif_rows) > 0): ?>
                         <?php foreach ($notif_rows as $notice): ?>
-                        <div class="notification-entry <?php echo ((int)$notice['is_read'] === 0) ? 'unread' : ''; ?>">
+                        <form method="POST" action="client_dashboard.php" class="notification-entry <?php echo ((int)$notice['is_read'] === 0) ? 'unread' : ''; ?>" style="margin:0;padding:0;display:block;">
+                            <input type="hidden" name="open_client_notification" value="1">
+                            <input type="hidden" name="notification_id" value="<?php echo (int)$notice['id']; ?>">
+                            <input type="hidden" name="notification_csrf" value="<?php echo htmlspecialchars($_SESSION['adoption_client_csrf'], ENT_QUOTES, 'UTF-8'); ?>">
+                            <button type="submit" class="notification-entry-click" title="Open related update">
                             <div class="notification-entry-icon"><i class="fas fa-<?php echo ($notice['type'] === 'appointment') ? 'calendar-check' : 'bell'; ?>"></i></div>
                             <div class="notification-entry-body">
                                 <strong><?php echo htmlspecialchars($notice['title'], ENT_QUOTES, 'UTF-8'); ?></strong>
@@ -1937,7 +1992,8 @@ input, textarea, select { max-width:100%; min-width:0; }
                                 <time><?php echo date('M d, Y · g:i A', strtotime($notice['created_at'])); ?></time>
                             </div>
                             <?php if ((int)$notice['is_read'] === 0): ?><span class="notification-unread-dot" aria-label="Unread"></span><?php endif; ?>
-                        </div>
+                            </button>
+                        </form>
                         <?php endforeach; ?>
                     <?php else: ?>
                         <div class="notification-panel-empty"><i class="far fa-bell"></i><strong>You're all caught up!</strong><p>No notifications yet.</p></div>
@@ -1961,7 +2017,7 @@ input, textarea, select { max-width:100%; min-width:0; }
 </header>
 
 <?php
-$dashboard_view = $_GET['view'] ?? 'home';
+$dashboard_view = isset($_POST['request_pet_return']) ? 'account' : ($_GET['view'] ?? 'home');
 if (!in_array($dashboard_view, ['home', 'account', 'lost'], true)) $dashboard_view = 'home';
 ?>
 <style id="petrescue-dedicated-views">
@@ -2740,7 +2796,7 @@ body[data-dashboard-view="lost"] .topbar { display:none; }
                 </div>
 
                 
-                <div class="form-container mobile-history-panel">
+                <div class="form-container mobile-history-panel" id="adoption-history">
                     <h3><i class="fas fa-file-alt" style="color:var(--secondary);"></i> Adoption History</h3>
                     <?php if ($return_message !== ''): ?><p class="alert" style="background:var(--bg-main);color:var(--text-dark);"><?php echo htmlspecialchars($return_message,ENT_QUOTES,'UTF-8'); ?></p><?php endif; ?>
                     <?php if ($app_success !== ''): ?><p class="alert" style="background:var(--bg-main);color:var(--text-dark);"><?php echo htmlspecialchars($app_success,ENT_QUOTES,'UTF-8'); ?></p><?php endif; ?>
@@ -2757,7 +2813,7 @@ body[data-dashboard-view="lost"] .topbar { display:none; }
                                     if($status == 'approved' || $status == 'adopted') $badge_class = "badge-success";
                                     if($status == 'rejected') $badge_class = "badge-danger";
                                     ?>
-                                    <tr>
+                                    <tr id="application-<?php echo (int)$app['id']; ?>">
                                         <td data-label="Pet"><strong><?php echo htmlspecialchars($app['pet_name']); ?></strong><br><span style="font-size:0.75rem; color:var(--text-light);"><?php echo htmlspecialchars($app['breed']); ?></span></td>
                                         <td data-label="Date Applied"><?php echo isset($app['application_date']) ? date('M d, Y', strtotime($app['application_date'])) : 'Unknown'; ?></td>
                                         <td data-label="Status"><span class="badge <?php echo $badge_class; ?>"><?php echo htmlspecialchars($app['status']); ?></span></td>
@@ -2766,12 +2822,13 @@ body[data-dashboard-view="lost"] .topbar { display:none; }
                                                 <?php if (isset($returnStatuses[(int)$app['id']]) && $returnStatuses[(int)$app['id']] !== 'Rejected'): ?>
                                                     <span style="display:block;font-size:.8rem;">Return: <?php echo htmlspecialchars($returnStatuses[(int)$app['id']],ENT_QUOTES,'UTF-8'); ?></span>
                                                 <?php else: ?>
-                                                    <form method="POST" action="client_dashboard.php#profile" style="margin-top:8px;">
+                                                    <form method="POST" action="client_dashboard.php?view=account#adoption-history" class="return-request-form">
                                                         <input type="hidden" name="request_pet_return" value="1">
                                                         <input type="hidden" name="return_application_id" value="<?php echo (int)$app['id']; ?>">
                                                         <input type="hidden" name="adoption_client_csrf" value="<?php echo htmlspecialchars($_SESSION['adoption_client_csrf'],ENT_QUOTES,'UTF-8'); ?>">
-                                                        <textarea name="return_reason" minlength="10" maxlength="2000" required rows="2" placeholder="Reason for return (minimum 10 characters)" style="min-width:180px;margin:5px 0;"></textarea>
-                                                        <button type="submit" class="btn btn-outline" style="padding:8px 12px;">Request Pet Return</button>
+                                                        <label for="return-reason-<?php echo (int)$app['id']; ?>" style="display:block;font-size:.75rem;">Pet Return Request</label>
+                                                        <textarea id="return-reason-<?php echo (int)$app['id']; ?>" name="return_reason" minlength="10" maxlength="2000" required rows="2" placeholder="Explain why you need to return this pet (minimum 10 characters)"></textarea>
+                                                        <button type="submit" class="btn btn-outline" style="padding:8px 12px;"><i class="fas fa-undo-alt"></i> Request Pet Return</button>
                                                     </form>
                                                 <?php endif; ?>
                                                 <a href="client_dashboard.php#smart_monitor" style="color:var(--success); font-weight:800; font-size: 0.85rem;"><i class="fas fa-heartbeat"></i> Vitals</a>
