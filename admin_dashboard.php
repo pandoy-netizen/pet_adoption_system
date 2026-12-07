@@ -1113,6 +1113,37 @@ function adoptionScreeningScore(array $a): array {
 }
 
 $conn->query("CREATE TABLE IF NOT EXISTS adoption_screening_reviews (id INT AUTO_INCREMENT PRIMARY KEY, application_id INT NOT NULL, admin_id INT NOT NULL, decision VARCHAR(30) NOT NULL, notes TEXT NOT NULL, reviewed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX (application_id))");
+$conn->query("CREATE TABLE IF NOT EXISTS adoption_policy_acceptances (id INT AUTO_INCREMENT PRIMARY KEY, application_id INT NOT NULL, user_id INT NOT NULL, policy_version VARCHAR(30) NOT NULL, accepted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY unique_policy_application (application_id))");
+$conn->query("CREATE TABLE IF NOT EXISTS pet_returns (id INT AUTO_INCREMENT PRIMARY KEY, application_id INT NOT NULL, pet_id INT NOT NULL, user_id INT NOT NULL, reason TEXT NOT NULL, status VARCHAR(40) NOT NULL DEFAULT 'Pending', admin_notes TEXT NULL, requested_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, reviewed_at DATETIME NULL, received_at DATETIME NULL, INDEX (application_id), INDEX (pet_id))");
+if (empty($_SESSION['pet_return_admin_csrf'])) $_SESSION['pet_return_admin_csrf'] = bin2hex(random_bytes(32));
+$returnAdminMessage = '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['admin_return_action'])) {
+    try {
+        if (!hash_equals($_SESSION['pet_return_admin_csrf'], (string)($_POST['pet_return_admin_csrf'] ?? ''))) throw new RuntimeException('Invalid security token.');
+        $returnId=(int)($_POST['return_id'] ?? 0);
+        $action=(string)($_POST['admin_return_action'] ?? '');
+        $notes=trim((string)($_POST['return_admin_notes'] ?? ''));
+        if ($returnId<1 || !in_array($action,['Approved','Rejected','Received'],true) || mb_strlen($notes)>2000) throw new RuntimeException('Invalid return decision.');
+        if ($notes==='' && $action==='Rejected') throw new RuntimeException('Provide a reason for rejection.');
+        $conn->begin_transaction();
+        $stmt=$conn->prepare('SELECT * FROM pet_returns WHERE id=? FOR UPDATE');$stmt->bind_param('i',$returnId);$stmt->execute();$ret=$stmt->get_result()->fetch_assoc();$stmt->close();
+        if (!$ret || ($action==='Received' && $ret['status']!=='Approved') || ($action!=='Received' && $ret['status']!=='Pending')) throw new RuntimeException('Return request is not in the required state.');
+        $petId=(int)$ret['pet_id'];$appId=(int)$ret['application_id'];$uid=(int)$ret['user_id'];
+        $stmt=$conn->prepare('SELECT status FROM pets WHERE id=? FOR UPDATE');$stmt->bind_param('i',$petId);$stmt->execute();$pet=$stmt->get_result()->fetch_assoc();$stmt->close();
+        if (!$pet || ($action==='Received' && $pet['status']!=='Adopted')) throw new RuntimeException('Pet status needs manual review before processing this request.');
+        if ($action==='Received') {
+            $stmt=$conn->prepare("UPDATE pet_returns SET status='Received',admin_notes=?,received_at=NOW() WHERE id=?");$stmt->bind_param('si',$notes,$returnId);$stmt->execute();$stmt->close();
+            $stmt=$conn->prepare("UPDATE pets SET status='Intake' WHERE id=? AND status='Adopted'");$stmt->bind_param('i',$petId);$stmt->execute();$stmt->close();
+            $stmt=$conn->prepare("UPDATE adoption_applications SET status='Returned' WHERE id=? AND status IN ('Approved','Adopted')");$stmt->bind_param('i',$appId);$stmt->execute();$stmt->close();
+            $stmt=$conn->prepare("INSERT INTO pet_history (pet_id,action_desc) VALUES (?,'Pet physically received after approved return; moved to Intake for reassessment.')");$stmt->bind_param('i',$petId);$stmt->execute();$stmt->close();
+        } else {
+            $stmt=$conn->prepare('UPDATE pet_returns SET status=?,admin_notes=?,reviewed_at=NOW() WHERE id=?');$stmt->bind_param('ssi',$action,$notes,$returnId);$stmt->execute();$stmt->close();
+        }
+        $conn->commit();
+        createAdminNotification($conn,$uid,'Pet return request update','Your pet return request is now '.$action.'.','Adoption');
+        header('Location: ?tab=review-applications');exit;
+    } catch(Throwable $e) {try{$conn->rollback();}catch(Throwable $ignored){} $returnAdminMessage=$e->getMessage();error_log('Admin pet return: '.$e->getMessage());}
+}
 if (empty($_SESSION['adoption_review_csrf'])) $_SESSION['adoption_review_csrf'] = bin2hex(random_bytes(32));
 $adoptionReviewError = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action_adoption'])) {
@@ -4097,6 +4128,40 @@ input, select, textarea { min-width: 0; }
         </h1>
         
         <p class="section-subtitle">Compare rule-based compatibility scores, verify adopter information, and make the final decision. Scores are advisory only and are not proof of suitability.</p>
+        <div class="form-container" style="margin:20px 0;">
+            <h2 style="margin-top:0;"><i class="fas fa-undo"></i> Pet Return Requests</h2>
+            <p style="color:var(--text-muted);">Review the request first. Mark Received only after the pet is physically handed over to the shelter. Returned pets move to Intake, not directly to Available.</p>
+            <?php if ($returnAdminMessage!==''): ?><p style="color:var(--danger);"><?php echo htmlspecialchars($returnAdminMessage,ENT_QUOTES,'UTF-8'); ?></p><?php endif; ?>
+            <?php $returns=$conn->query("SELECT r.*,p.name AS pet_name,u.name AS adopter_name FROM pet_returns r LEFT JOIN pets p ON p.id=r.pet_id LEFT JOIN users u ON u.id=r.user_id ORDER BY FIELD(r.status,'Pending','Approved','Rejected','Received'),r.id DESC"); ?>
+            <?php if ($returns && $returns->num_rows): ?>
+            <div style="display:grid;gap:14px;">
+            <?php while($ret=$returns->fetch_assoc()): ?>
+                <div style="border:1px solid var(--border-color);border-radius:12px;padding:16px;overflow-wrap:anywhere;">
+                    <strong><?php echo htmlspecialchars($ret['pet_name'] ?? 'Pet',ENT_QUOTES,'UTF-8'); ?></strong> — <?php echo htmlspecialchars($ret['adopter_name'] ?? 'Adopter',ENT_QUOTES,'UTF-8'); ?>
+                    <span class="badge badge-pending"><?php echo htmlspecialchars($ret['status'],ENT_QUOTES,'UTF-8'); ?></span>
+                    <p><strong>Reason:</strong> <?php echo nl2br(htmlspecialchars($ret['reason'],ENT_QUOTES,'UTF-8')); ?></p>
+                    <?php if ($ret['admin_notes']): ?><p><strong>Admin notes:</strong> <?php echo nl2br(htmlspecialchars($ret['admin_notes'],ENT_QUOTES,'UTF-8')); ?></p><?php endif; ?>
+                    <?php if (in_array($ret['status'],['Pending','Approved'],true)): ?>
+                    <form method="POST" action="?tab=review-applications" style="display:grid;gap:8px;">
+                        <input type="hidden" name="return_id" value="<?php echo (int)$ret['id']; ?>">
+                        <input type="hidden" name="pet_return_admin_csrf" value="<?php echo htmlspecialchars($_SESSION['pet_return_admin_csrf'],ENT_QUOTES,'UTF-8'); ?>">
+                        <textarea name="return_admin_notes" maxlength="2000" rows="2" placeholder="Admin decision notes"></textarea>
+                        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                        <?php if ($ret['status']==='Pending'): ?>
+                            <button class="btn btn-success" name="admin_return_action" value="Approved" type="submit">Approve Return Request</button>
+                            <button class="btn btn-danger" name="admin_return_action" value="Rejected" type="submit">Reject</button>
+                        <?php else: ?>
+                            <button class="btn btn-primary" name="admin_return_action" value="Received" type="submit" onclick="return confirm('Confirm the pet has physically arrived at the shelter?');">Confirm Pet Received</button>
+                        <?php endif; ?>
+                        </div>
+                    </form>
+                    <?php endif; ?>
+                </div>
+            <?php endwhile; ?>
+            </div>
+            <?php else: ?><p style="color:var(--text-muted);">No pet return requests yet.</p><?php endif; ?>
+        </div>
+
         <?php if ($adoptionReviewError !== ''): ?><div class="form-container" style="color:var(--danger);padding:14px;margin-bottom:18px;"><?php echo htmlspecialchars($adoptionReviewError, ENT_QUOTES, 'UTF-8'); ?></div><?php endif; ?>
 
         <?php
