@@ -21,6 +21,7 @@ require_once __DIR__ . '/config/db.php';
 $message = "";
 $message_type = "";
 $email_error = "";
+$policyVersion = "2026-12-09-v1";
 
 if (isset($_SESSION['email_error'])) {
     $email_error = $_SESSION['email_error'];
@@ -301,7 +302,9 @@ try {
     $required_columns = [
         "email_verified" => "TINYINT(1) NOT NULL DEFAULT 0",
         "verification_code" => "VARCHAR(10) NULL",
-        "verification_expires" => "DATETIME NULL"
+        "verification_expires" => "DATETIME NULL",
+        "privacy_accepted_at" => "DATETIME NULL",
+        "privacy_policy_version" => "VARCHAR(30) NULL"
     ];
 
     foreach ($required_columns as $column => $definition) {
@@ -332,8 +335,13 @@ if (
     $email = trim($_POST['email'] ?? "");
     $pass = $_POST['password'] ?? "";
     $confirm_pass = $_POST['confirm_password'] ?? "";
+    $acceptedPrivacy = ($_POST['accept_privacy'] ?? '') === '1';
 
-    if (empty($fullname)) {
+    if (!$acceptedPrivacy) {
+        $message = "You must agree to the Privacy Notice and Terms & Conditions to register.";
+        $message_type = "error";
+
+    } elseif (empty($fullname)) {
         $message = "Full name is required.";
         $message_type = "error";
 
@@ -399,9 +407,10 @@ if (
                     );
 
                     $update->bind_param(
-                        "ssi",
+                        "sssi",
                         $verification_code,
                         $verification_expires,
+                        $policyVersion,
                         $user_id
                     );
 
@@ -455,7 +464,9 @@ if (
                         role,
                         email_verified,
                         verification_code,
-                        verification_expires
+                        verification_expires,
+                        privacy_accepted_at,
+                        privacy_policy_version
                     )
                     VALUES
                     (
@@ -465,6 +476,8 @@ if (
                         'adopter',
                         0,
                         ?,
+                        ?,
+                        UTC_TIMESTAMP(),
                         ?
                     )
                 ";
@@ -472,12 +485,13 @@ if (
                 $insert = $conn->prepare($sql);
 
                 $insert->bind_param(
-                    "sssss",
+                    "ssssss",
                     $fullname,
                     $email,
                     $hashed_password,
                     $verification_code,
-                    $verification_expires
+                    $verification_expires,
+                    $policyVersion
                 );
 
                 if ($insert->execute()) {
@@ -550,9 +564,9 @@ body{font-family:'Inter',sans-serif;background:var(--bg);background-image:radial
 h2{color:var(--text-dark);font-size:26px;font-weight:700;margin:0 0 12px}
 .register-subtitle{font-size:14px;color:var(--text-muted);margin:0 0 28px}
 .logo-paw{font-size:40px;color:var(--primary);margin-bottom:10px}
-input{width:100%;padding:14px 18px;margin-bottom:15px;background:var(--input-bg);color:var(--text-dark);border:1px solid var(--border);border-radius:12px;font-family:inherit;font-size:15px;transition:border-color .2s,box-shadow .2s}
-input::placeholder{color:var(--text-muted);opacity:.8}
-input:focus{outline:none;border-color:var(--primary);background:var(--surface);box-shadow:0 0 0 4px rgba(255,213,79,.15)}
+input:not([type="checkbox"]){width:100%;padding:14px 18px;margin-bottom:15px;background:var(--input-bg);color:var(--text-dark);border:1px solid var(--border);border-radius:12px;font-family:inherit;font-size:15px;transition:border-color .2s,box-shadow .2s}
+input:not([type="checkbox"])::placeholder{color:var(--text-muted);opacity:.8}
+input:not([type="checkbox"]):focus{outline:none;border-color:var(--primary);background:var(--surface);box-shadow:0 0 0 4px rgba(255,213,79,.15)}
 button{width:100%;padding:14px;background:var(--primary);border:none;color:#111827;font-weight:700;font-size:16px;border-radius:12px;cursor:pointer;transition:.3s;margin-top:8px}
 button:hover{background:var(--primary-hover);transform:translateY(-2px)}
 .error,.success{font-size:13px;padding:12px;border-radius:10px;margin-bottom:18px;text-align:left}
@@ -565,6 +579,15 @@ button:hover{background:var(--primary-hover);transform:translateY(-2px)}
 .smtp-error-box{background:var(--error-bg);border:1px solid var(--error-border);color:var(--error-text);padding:15px;margin-bottom:20px;border-radius:10px;text-align:left;font-size:13px;overflow-wrap:anywhere}
 .smtp-error-box strong{color:var(--error-text)}
 @media(max-width:480px){body{padding:16px}.login-container{padding:35px 24px;border-radius:20px}}
+
+.consent-row{display:flex;gap:10px;align-items:flex-start;text-align:left;margin:7px 0 14px;font-size:12px;line-height:1.65;color:var(--text-muted)}
+.consent-row input{width:18px;height:18px;flex:0 0 18px;margin:2px 0 0;accent-color:#d5a100;cursor:pointer}
+.consent-row a{color:var(--text-dark);font-weight:700;text-decoration:underline;cursor:pointer}
+.policy-overlay{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center;padding:16px;z-index:9999}
+.policy-overlay.active{display:flex}
+.policy-dialog{width:100%;max-width:650px;max-height:88vh;max-height:88dvh;overflow:auto;background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:24px;text-align:left;box-shadow:var(--shadow)}
+.policy-dialog h2{font-size:21px;margin-bottom:12px}.policy-dialog h3{font-size:15px;margin:18px 0 7px}.policy-dialog p,.policy-dialog li{font-size:13px;line-height:1.7;color:var(--text-muted)}
+.policy-dialog ul{padding-left:22px}.policy-dialog .policy-close{margin-top:16px}
 </style>
 </head>
 
@@ -651,6 +674,11 @@ button:hover{background:var(--primary-hover);transform:translateY(-2px)}
             required
         >
 
+        <label class="consent-row">
+            <input type="checkbox" name="accept_privacy" value="1" required <?php echo (($_POST['accept_privacy'] ?? '') === '1') ? 'checked' : ''; ?>>
+            <span>I have read and agree to the <a href="#" id="openPolicy">Privacy Notice and Terms &amp; Conditions</a> of PAW Care. I understand how my personal information will be collected and used for account registration, pet adoption, rescue reporting, and related services.</span>
+        </label>
+
         <button
             type="submit"
             name="register"
@@ -676,5 +704,44 @@ button:hover{background:var(--primary-hover);transform:translateY(-2px)}
 
 </div>
 
+<div class="policy-overlay" id="policyOverlay" role="presentation">
+    <section class="policy-dialog" role="dialog" aria-modal="true" aria-labelledby="policyTitle" tabindex="-1" id="policyDialog">
+        <h2 id="policyTitle">PAW Care Privacy Notice &amp; Terms</h2>
+        <p>Effective: December 9, 2026 | Version 2026-12-09-v1</p>
+        <h3>1. Information we collect</h3>
+        <p>We collect your name, email address, password (stored as a secure hash), and information you voluntarily provide through adoption applications, rescue reports, pet returns, donations, and community posts. Depending on the feature you use, this may include contact details, addresses, locations, uploaded images, and pet-related information.</p>
+        <h3>2. Why we use your information</h3>
+        <p>We use this information to create and secure your account, verify your email, process adoption and return requests, coordinate rescues, manage donations, communicate updates, and maintain the safety and reliability of PAW Care. We will not treat this agreement as permission for unrelated advertising or unrestricted use of your information.</p>
+        <h3>3. Who may access information</h3>
+        <p>Authorized PAW Care administrators and staff may access information necessary to perform their duties. Service providers supporting hosting, databases, and email delivery may process information for these purposes. Community posts and information you choose to publish may be visible to other users.</p>
+        <h3>4. Security and retention</h3>
+        <p>We apply reasonable security controls and limit access according to user roles. We retain information only as long as needed for the stated purposes, legitimate operational needs, or applicable legal obligations, and then securely delete or anonymize it when appropriate. No online system can guarantee absolute security.</p>
+        <h3>5. Your privacy rights</h3>
+        <p>Under the Philippine Data Privacy Act of 2012 (RA 10173), you may have rights to be informed, access and correct your personal information, object to certain processing, and request deletion or other remedies where applicable. Contact the PAW Care administrators through the official support/contact channel displayed on the website to make a privacy request.</p>
+        <h3>6. User responsibilities</h3>
+        <ul>
+            <li>Provide accurate information and keep your account credentials confidential.</li>
+            <li>Submit adoption and rescue requests in good faith.</li>
+            <li>Do not post false reports, abusive material, or another person's private information without authority.</li>
+            <li>Follow staff instructions and applicable animal welfare rules.</li>
+        </ul>
+        <h3>7. Account and service rules</h3>
+        <p>PAW Care may review applications and reports and may restrict accounts that misuse the service, subject to applicable law. Creating an account does not guarantee approval of an adoption application. Material changes to this notice should be communicated to users, and new consent requested when legally required.</p>
+        <p><strong>Important:</strong> This is a draft policy. The project administrator should confirm actual data practices, retention periods, service providers, and a working privacy contact before publishing.</p>
+        <button type="button" class="policy-close" id="closePolicy">Close and return to registration</button>
+    </section>
+</div>
+<script>
+(function(){
+    const overlay=document.getElementById('policyOverlay');
+    const dialog=document.getElementById('policyDialog');
+    const opener=document.getElementById('openPolicy');
+    const closer=document.getElementById('closePolicy');
+    opener.addEventListener('click',function(e){e.preventDefault();overlay.classList.add('active');dialog.focus();});
+    closer.addEventListener('click',function(){overlay.classList.remove('active');opener.focus();});
+    overlay.addEventListener('click',function(e){if(e.target===overlay){overlay.classList.remove('active');opener.focus();}});
+    document.addEventListener('keydown',function(e){if(e.key==='Escape'&&overlay.classList.contains('active')){overlay.classList.remove('active');opener.focus();}});
+})();
+</script>
 </body>
 </html>
